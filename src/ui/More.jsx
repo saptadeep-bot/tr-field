@@ -3,12 +3,13 @@ import { useApp, Icon, Empty, Chips, Avatar, Field, Sheet } from './kit.jsx';
 import { signOut, changePassword, downloadEverything } from './Live.jsx';
 import { ClothSheet } from './Profit.jsx';
 import { NotifySection } from './Notify.jsx';
+import * as L from '../data/live.js';
 import { ApptRow } from './Today.jsx';
 import * as S from '../data/store.js';
 import { useStore } from '../data/store.js';
 import { can, ROLES, CITIES } from '../data/catalog.js';
 import { GARMENTS, TIERS, garment, tierLabel, priceLine, character, landedPerMetre } from '../data/pricing.js';
-import { today, addDays, parse, inr, fmtLong } from '../data/util.js';
+import { today, addDays, parse, inr, fmtLong, fmtDate } from '../data/util.js';
 
 export function More() {
   const app = useApp();
@@ -123,17 +124,32 @@ export function ClothLibrary() {
 }
 
 // ---------- team ----------
+// Notification status for everyone, fetched when Team opens (owner and coordinator).
+function usePushStatus(live) {
+  const [st, setSt] = useState(null);
+  const load = () => { if (live) L.db.teamPush().then(setSt).catch(() => setSt(null)); };
+  React.useEffect(load, [live]);
+  return [st, load];
+}
+function pushLine(p) {
+  if (!p) return null;
+  if (p.phones > 0) return { on: true, text: `Notifications on${p.devices ? ` · ${p.devices}` : ''}` };
+  return { on: false, text: 'Notifications off' };
+}
+
 export function Team() {
   const s = useStore();
   const app = useApp();
+  const [push, reload] = usePushStatus(s.live);
   return (
     <div className="stack">
       <h1 className="h1">Team and access</h1>
       {s.live && s.users.some(u => !u.active) && <div className="card gold small">Waiting for access: {s.users.filter(u => !u.active).map(u => u.email || u.name).join(', ')}. Tap a name to choose their role and switch them on.</div>}
       <div className="list">{s.users.map(u => (
-        <button className="item" key={u.id} onClick={() => s.live && u.id !== s.me && app.open(<PersonSheet id={u.id} />)} style={{ opacity: u.active === false ? 0.6 : 1 }}>
+        <button className="item" key={u.id} onClick={() => s.live && u.id !== s.me && app.open(<PersonSheet id={u.id} push={push && push[u.id]} onTest={reload} />)} style={{ opacity: u.active === false ? 0.6 : 1 }}>
           <Avatar name={u.name} />
-          <div className="item-main"><div className="item-title">{u.name}{u.id === s.me ? ' (you)' : ''}</div><div className="item-sub">{u.active === false ? 'Switched off' : ROLES[u.role].label}{u.city ? ` · ${u.city}` : ''}{s.live && u.email ? ` · ${u.email}` : ''}</div></div>
+          <div className="item-main"><div className="item-title">{u.name}{u.id === s.me ? ' (you)' : ''}</div><div className="item-sub">{u.active === false ? 'Switched off' : ROLES[u.role].label}{u.city ? ` · ${u.city}` : ''}{s.live && u.email ? ` · ${u.email}` : ''}</div>
+            {push && u.active !== false && pushLine(push[u.id]) && <div className="tiny" style={{ marginTop: 2, color: pushLine(push[u.id]).on ? 'var(--ok)' : 'var(--late)' }}>{pushLine(push[u.id]).text}</div>}</div>
           {u.active !== false && <div className="item-end tiny muted">{S.visibleClients(u, s).length} clients</div>}
         </button>
       ))}</div>
@@ -161,8 +177,10 @@ export function Team() {
   );
 }
 
-function PersonSheet({ id }) {
+function PersonSheet({ id, push, onTest }) {
   const app = useApp();
+  const me = S.me();
+  const [sent, setSent] = useState(false);
   const s = useStore();
   const u = s.users.find(x => x.id === id);
   const [v, setV] = useState({ name: u.name, role: u.role, city: u.city || '', phone: u.phone || '', active: u.active !== false });
@@ -170,6 +188,16 @@ function PersonSheet({ id }) {
   return (
     <Sheet eyebrow="Team and access" title={u.email || u.name}
       foot={<><button className="btn ghost" onClick={app.close}>Cancel</button><button className="btn primary" disabled={!v.name.trim()} onClick={() => { S.updateUser(id, { ...v, name: v.name.trim(), phone: v.phone.trim() }); app.close(); app.toast(v.active ? `${v.name} can sign in as ${ROLES[v.role].label.toLowerCase()}` : `${v.name} is switched off`); }}>Save</button></>}>
+      {push && u.active !== false && (
+        <section className="card" style={{ padding: 12 }}>
+          <div className="eyebrow">Notifications</div>
+          {push.phones > 0
+            ? <p className="small" style={{ margin: '4px 0 0' }}>On, on {push.phones} phone{push.phones > 1 ? 's' : ''}{push.devices ? ` (${push.devices})` : ''}{push.signed_up ? `, since ${fmtDate(String(push.signed_up).slice(0, 10))}` : ''}.</p>
+            : <p className="small" style={{ margin: '4px 0 0', color: 'var(--late)' }}>Not turned on yet. On {u.name.split(' ')[0]}'s phone: open the app, tap <b>Turn on notifications</b> on Today (or More → Account) and tap <b>Allow</b>. On iPhone, the app must be opened from its home-screen icon.</p>}
+          {push.last_title && <p className="tiny muted" style={{ margin: '4px 0 0' }}>Last sent: “{push.last_title}”{push.last_at ? `, ${fmtDate(String(push.last_at).slice(0, 10))}` : ''}</p>}
+          {can(me, 'manageTeam') && push.phones > 0 && <button className="btn ghost small" style={{ marginTop: 8 }} disabled={sent} onClick={async () => { try { await L.db.notifyPerson(id); setSent(true); app.toast(`Test sent to ${u.name.split(' ')[0]}`); onTest && onTest(); } catch (e) { app.toast("Couldn't send the test"); } }}>{sent ? 'Test sent' : `Send ${u.name.split(' ')[0]} a test`}</button>}
+        </section>
+      )}
       <Field label="Name"><input id="ps-name" value={v.name} onChange={e => up('name', e.target.value)} /></Field>
       <Field label="WhatsApp number" hint="Used to message them when you assign a lead"><input id="ps-phone" inputMode="tel" value={v.phone} onChange={e => up('phone', e.target.value)} placeholder="+91" /></Field>
       <div className="stack-s"><div className="eyebrow">Role</div><Chips wrap value={v.role} onChange={x => up('role', x)} options={Object.entries(ROLES).map(([k, r]) => ({ key: k, label: r.label }))} /></div>

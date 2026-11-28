@@ -170,6 +170,9 @@ export const db = {
   pushSave: async (endpoint, p256dh, auth, device) => check(await sb.rpc('save_push_subscription', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth, p_device: device })),
   pushRemove: async endpoint => check(await sb.rpc('remove_push_subscription', { p_endpoint: endpoint })),
   notifyTest: async () => check(await sb.rpc('notify_test')),
+  notifyPerson: async uid => check(await sb.rpc('notify_person_test', { p_user: uid })),
+  // Who has notifications on, and on which phones (owner and coordinator).
+  teamPush: async () => { const { data, error } = await sb.rpc('team_push_status'); if (error) throw error; return Object.fromEntries((data || []).map(r => [r.user_id, r])); },
   profile: async (id, patch) => check(await sb.from('profiles').update(toRow('profiles', patch)).eq('id', id)),
   // Each new photo is uploaded under the client; returns the stored paths in order.
   photos: async (clientId, formId, photos) => {
