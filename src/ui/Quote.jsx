@@ -3,7 +3,7 @@ import { useApp, Icon, Empty, Sheet, Field, Chips, Opt } from './kit.jsx';
 import * as S from '../data/store.js';
 import { useStore } from '../data/store.js';
 import { can, PAY_METHODS, stageLabel } from '../data/catalog.js';
-import { GARMENTS, garment, tierLabel, priceLine, priceQuote, character, OWN, OWN_LABEL } from '../data/pricing.js';
+import { GARMENTS, garment, tierLabel, priceLine, priceQuote, character, OWN, OWN_LABEL, applyAdjust } from '../data/pricing.js';
 import { today, addDays, inr, uid, fmtDate } from '../data/util.js';
 
 // The quote being built survives switching tabs.
@@ -22,7 +22,7 @@ export function Quote() {
   }, [app.params.at]);
   useEffect(() => { draft = q; }, [q]);
 
-  const priced = useMemo(() => priceQuote(q.items, s.fabrics, s.pricing), [q.items, s.fabrics, s.pricing]);
+  const priced = useMemo(() => applyAdjust(priceQuote(q.items, s.fabrics, s.pricing), q.adjust), [q.items, q.adjust, s.fabrics, s.pricing]);
   const clients = S.visibleClients(me, s).filter(c => c.stage !== 'lost');
   const client = q.clientId ? S.clientById(q.clientId, s) : null;
   const owner = can(me, 'seeCosts');
@@ -47,7 +47,8 @@ export function Quote() {
       const cloth = l.own ? 'stitching only, your own fabric' : `${f.house}, ${[(f.colour || '').toLowerCase(), f.composition].filter(Boolean).join(' ')}${f.weave ? ', ' + f.weave.toLowerCase() : ''}`;
       return `${garment(l.item.garment).label}${l.qty > 1 ? ` × ${l.qty}` : ''}, ${tierLabel(l.item.tier).toLowerCase()} — ${cloth}: ${inr(l.lineTotal)}`;
     });
-    const text = `${client ? client.name + ' — ' : ''}your quote from Turn & River\n\n${lines.join('\n')}\n\nSubtotal ${inr(priced.subtotal)}\nGST ${priced.gstPct}%: ${inr(priced.gst)}\nTotal ${inr(priced.total)}, including ${includes}.\n50% to begin, 30% at the trial, 20% on delivery.`;
+    const adj = priced.adjusted ? `Subtotal ${inr(priced.listSubtotal)}\n${priced.adjustLabel}${priced.adjustNote ? ` (${priced.adjustNote})` : ''}: −${inr(priced.discount)}\n` : '';
+    const text = `${client ? client.name + ' — ' : ''}your quote from Turn & River\n\n${lines.join('\n')}\n\n${adj}${priced.adjusted ? 'After discount' : 'Subtotal'} ${inr(priced.subtotal)}\nGST ${priced.gstPct}%: ${inr(priced.gst)}\nTotal ${inr(priced.total)}, including ${includes}.\n50% to begin, 30% at the trial, 20% on delivery.`;
     const done = () => app.toast('Copied — paste it into WhatsApp');
     try { navigator.clipboard.writeText(text).then(done, () => app.open(<CopySheet text={text} />)); } catch (e) { app.open(<CopySheet text={text} />); }
   };
@@ -72,12 +73,14 @@ export function Quote() {
       ) : (
         <div>
           {priced.lines.map(l => <QuoteLine key={l.item.id} l={l} owner={owner} onQty={n => setItem(l.item.id, { qty: n })} onRemove={() => removeItem(l.item.id)} onEdit={() => app.open(<ClothPicker initial={l.item} onPick={it => setItem(l.item.id, it)} />)} />)}
-          <div className="row between small num" style={{ padding: '12px 0 0' }}><span className="muted">Subtotal</span><span>{inr(priced.subtotal)}</span></div>
+          <div className="row between small num" style={{ padding: '12px 0 0' }}><span className="muted">Subtotal</span><span>{inr(priced.listSubtotal)}</span></div>
+          {priced.adjusted && <div className="row between small num" style={{ padding: '4px 0 0' }}><span>{priced.adjustLabel}{priced.adjustNote ? ` · ${priced.adjustNote}` : ''}</span><span>−{inr(priced.discount)}</span></div>}
           <div className="row between small num" style={{ padding: '4px 0 10px' }}><span className="muted">GST {priced.gstPct}%</span><span>{inr(priced.gst)}</span></div>
           <div className="total"><span className="eyebrow">Total</span><b>{inr(priced.total)}</b></div>
           <div className="tiny muted" style={{ textAlign: 'right' }}>
             Includes {includes}
           </div>
+          {priced.complete && <button className="link" style={{ marginTop: 6 }} onClick={() => app.open(<AdjustSheet adjust={q.adjust} priced={priced} onSave={a => setQ(x => ({ ...x, adjust: a }))} />)}>{priced.adjusted ? 'Change the discount' : 'Discount or special price'}</button>}
           {!priced.complete && <p className="small" style={{ color: 'var(--late)' }}>One garment has no price yet — its stitching charge or cloth consumption isn't set. {owner ? 'Set it under More → Pricing rules.' : 'Ask Saptadeep to set it.'}</p>}
           {owner && priced.complete && <OwnerSummary priced={priced} />}
         </div>
@@ -91,7 +94,7 @@ export function Quote() {
             <button className="btn ghost" onClick={copyText}>Copy for WhatsApp</button>
             <button className="btn ghost" disabled={!client} onClick={save}>Save quote</button>
           </div>
-          <button className="btn primary block" disabled={!client || !priced.complete} onClick={() => { S.saveQuote({ ...q, by: q.by || me.id, status: 'ordered' }); app.open(<OrderSheet clientId={q.clientId} items={q.items} total={priced.total} onDone={() => { draft = null; setQ(blank()); }} />); }}>Confirm as an order</button>
+          <button className="btn primary block" disabled={!client || !priced.complete} onClick={() => { S.saveQuote({ ...q, by: q.by || me.id, status: 'ordered' }); app.open(<OrderSheet clientId={q.clientId} items={q.items} adjust={q.adjust} total={priced.total} onDone={() => { draft = null; setQ(blank()); }} />); }}>Confirm as an order</button>
           {!client && <div className="tiny muted" style={{ textAlign: 'center' }}>Choose the client to save the quote or confirm the order.</div>}
         </div>
       )}
@@ -248,6 +251,38 @@ function ClientPicker({ clients, value, onPick }) {
   );
 }
 
+// Take something off the quote, or set the exact amount the client will pay.
+function AdjustSheet({ adjust, priced, onSave }) {
+  const app = useApp();
+  const [kind, setKind] = useState(adjust ? adjust.kind : 'off');
+  const [value, setValue] = useState(adjust ? String(adjust.value) : '');
+  const [note, setNote] = useState(adjust ? adjust.note || '' : '');
+  const base = { ...priced, subtotal: priced.listSubtotal, gst: Math.round(priced.listSubtotal * (priced.gstPct || 0) / 100) };
+  base.total = base.subtotal + base.gst;
+  const preview = applyAdjust(base, { kind, value, note });
+  const hint = kind === 'pct' ? 'e.g. 10 for 10% off, before GST' : kind === 'final' ? 'What the client pays, GST included' : 'Rupees off, before GST';
+  return (
+    <Sheet eyebrow="Quote" title="Discount or special price"
+      foot={<>{adjust ? <button className="btn ghost" onClick={() => { onSave(null); app.close(); }}>Remove</button> : <button className="btn ghost" onClick={app.close}>Cancel</button>}
+        <button className="btn primary" disabled={!(+value > 0)} onClick={() => { onSave({ kind, value: +value, note: note.trim() }); app.close(); }}>Apply · {inr(preview.total)}</button></>}>
+      <div className="form">
+        <Chips value={kind} onChange={k => { setKind(k); setValue(''); }} options={[{ key: 'off', label: '₹ off' }, { key: 'pct', label: '% off' }, { key: 'final', label: 'Final amount' }]} />
+        <Field label={kind === 'pct' ? 'Percentage off' : kind === 'final' ? 'Final amount (₹)' : 'Amount off (₹)'} hint={hint}>
+          <input id="adj-v" inputMode="decimal" value={value} onChange={e => setValue(e.target.value.replace(/[^\d.]/g, ''))} />
+        </Field>
+        <Field label="Reason" hint="Shown on the quote, e.g. Wedding party of 4, Repeat client"><input id="adj-note" value={note} onChange={e => setNote(e.target.value)} /></Field>
+        <dl className="kv num">
+          <dt>List price</dt><dd>{inr(base.total)}</dd>
+          <dt>Off, before GST</dt><dd>{preview.adjusted ? `−${inr(preview.discount)}` : '—'}</dd>
+          <dt>GST</dt><dd>{inr(preview.gst)}</dd>
+          <dt style={{ color: 'var(--fg)' }}>Client pays</dt><dd style={{ fontWeight: 500 }}>{inr(preview.total)}</dd>
+        </dl>
+        {preview.adjusted && preview.discount < 0 && <p className="tiny" style={{ color: 'var(--late)', margin: 0 }}>That's more than the list price.</p>}
+      </div>
+    </Sheet>
+  );
+}
+
 function CopySheet({ text }) {
   return (
     <Sheet eyebrow="Copy this" title="Quote text">
@@ -258,7 +293,7 @@ function CopySheet({ text }) {
 }
 
 // ---------- confirm as an order ----------
-export function OrderSheet({ clientId, items, total, onDone }) {
+export function OrderSheet({ clientId, items, total, adjust, onDone }) {
   const app = useApp();
   const s = useStore();
   const me = S.me(s);
@@ -269,7 +304,7 @@ export function OrderSheet({ clientId, items, total, onDone }) {
   const [method, setMethod] = useState('UPI');
   const [paidNow, setPaidNow] = useState(true);
   const confirm = () => {
-    const id = S.createOrder({ clientId, by: me.id, dates, items: items.map(i => ({ ...i, specs: specs[i.id] || '' })), advance: paidNow ? { amount: +adv, method } : null });
+    const id = S.createOrder({ clientId, by: me.id, dates, adjust, items: items.map(i => ({ ...i, specs: specs[i.id] || '' })), advance: paidNow ? { amount: +adv, method } : null });
     app.close(); onDone && onDone();
     app.go('clients'); app.push({ view: 'order', id });
     app.toast('Order confirmed');

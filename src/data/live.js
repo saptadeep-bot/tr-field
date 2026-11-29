@@ -21,9 +21,9 @@ const MAPS = {
     ['status'], ['notes'], ['outcome']],
   orders: [['id'], ['number'], ['clientId', 'client_id'], ['createdAt', 'created_at', 'd'], ['status'], ['by', 'created_by', 'u'],
     ['items', 'items', 'j'], ['dates', 'dates', 'j'], ['total', 'total', 'n'], ['gstPct', 'gst_pct', 'n'],
-    ['priceIncomplete', 'price_incomplete', 'b'], ['imported', 'imported', 'b'], ['notes']],
+    ['priceIncomplete', 'price_incomplete', 'b'], ['imported', 'imported', 'b'], ['notes'], ['discount', 'discount', 'j']],
   payments: [['id'], ['orderId', 'order_id'], ['stage'], ['amount', 'amount', 'n'], ['date', 'date', 'd'], ['method'], ['reference']],
-  quotes: [['id'], ['clientId', 'client_id'], ['createdAt', 'created_at', 'd'], ['by', 'created_by', 'u'], ['status'], ['items', 'items', 'j']],
+  quotes: [['id'], ['clientId', 'client_id'], ['createdAt', 'created_at', 'd'], ['by', 'created_by', 'u'], ['status'], ['items', 'items', 'j'], ['adjust', 'adjust', 'j']],
   tasks: [['id'], ['clientId', 'client_id'], ['title'], ['due', 'due', 'd'], ['assignedTo', 'assigned_to', 'u'], ['done', 'done', 'b']],
   activity: [['id'], ['clientId', 'client_id'], ['text']],
   measure_forms: [['id'], ['clientId', 'client_id'], ['reason'], ['form', 'form', 'j'], ['changes', 'changes', 'j'], ['photos', 'photos', 'j']],
@@ -44,8 +44,10 @@ function fromRow(table, row) {
 }
 export function toRow(table, obj) {
   const r = {};
+  const skipEmpty = ['discount', 'adjust'];
   MAPS[table].forEach(([k, col = k, kind]) => {
     if (!(k in obj)) return;
+    if (skipEmpty.includes(k) && obj[k] == null) return;
     let v = obj[k];
     if ((kind === 'd' || kind === 'u') && (v === '' || v == null)) v = null;
     else if (kind === 'n') v = v === '' || v == null ? null : +v;

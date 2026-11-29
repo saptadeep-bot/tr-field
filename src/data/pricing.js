@@ -74,6 +74,30 @@ export function priceLine(item, fabric, P) {
   return { ok: true, perM, metres, cloth, making, fee, qty, base: Math.round(cloth + making) };
 }
 
+// A discount or a special price on a quote:
+//   { kind: 'off', value: ₹ }       take an amount off before GST
+//   { kind: 'pct', value: % }       take a percentage off before GST
+//   { kind: 'final', value: ₹ }     the client pays exactly this, GST included
+// Returns the quote's figures with the list subtotal kept as listSubtotal.
+export function applyAdjust(pq, adj) {
+  const v = adj ? +adj.value : 0;
+  if (!adj || !(v > 0) || !pq.complete) return { ...pq, listSubtotal: pq.subtotal, discount: 0, adjusted: false };
+  const g = pq.gstPct || 0;
+  let sub, gst, total;
+  if (adj.kind === 'final') {
+    total = Math.round(v);
+    sub = Math.round(total / (1 + g / 100));
+    gst = total - sub;
+  } else {
+    const off = adj.kind === 'pct' ? Math.round(pq.subtotal * Math.min(v, 100) / 100) : Math.min(Math.round(v), pq.subtotal);
+    sub = pq.subtotal - off;
+    gst = Math.round(sub * g / 100);
+    total = sub + gst;
+  }
+  return { ...pq, listSubtotal: pq.subtotal, discount: pq.subtotal - sub, subtotal: sub, gst, total, adjusted: true,
+    adjustLabel: adj.kind === 'pct' ? `${v}% off` : adj.kind === 'final' ? 'Special price' : 'Discount', adjustNote: adj.note || '' };
+}
+
 // Price a whole quote. The convenience fee is charged once and folded into the
 // highest-priced line, so the lines add up to the subtotal and the fee never
 // shows as its own line. GST is then added on the subtotal.

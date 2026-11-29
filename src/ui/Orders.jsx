@@ -130,6 +130,7 @@ export function OrderView({ id }) {
             </div>
           );
         })}</div>
+        {o.discount && o.discount.amount ? <div className="small">List price {inr(o.discount.listTotal)} · {o.discount.label} −{inr(o.discount.amount)} before GST{o.discount.note ? ` · ${o.discount.note}` : ''}</div> : null}
         <div className="tiny muted">{o.imported ? 'Order value as entered, including GST.' : `Total includes GST at ${o.gstPct != null ? o.gstPct : 5}%.`}{paid < o.total ? ` Balance ${inr(o.total - paid)}.` : ''}</div>
         <div className="eyebrow" style={{ marginTop: 4 }}>Received</div>
         <PaymentList order={o} />

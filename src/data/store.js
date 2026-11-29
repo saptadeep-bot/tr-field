@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { seed } from './seed.js';
-import { priceQuote } from './pricing.js';
+import { priceQuote, applyAdjust } from './pricing.js';
 import { diffForms, reasonLabel } from './measureForm.js';
 import { today, nowTime, addDays, diffDays, uid, inr } from './util.js';
 import { can, PAY_STAGES, stageIndex, apptLabel } from './catalog.js';
@@ -246,14 +246,15 @@ export function saveQuote(q) {
   });
   persist(db => db.upsert('quotes', q));
 }
-export function createOrder({ clientId, items, dates, advance, by }) {
+export function createOrder({ clientId, items, dates, advance, by, adjust }) {
   const s0 = get();
   const number = s0.live ? 'TR-····' : 'TR-' + String(s0.nextOrder).padStart(4, '0');
-  const pq = priceQuote(items, s0.fabrics, s0.pricing);
+  const pq = applyAdjust(priceQuote(items, s0.fabrics, s0.pricing), adjust);
   const id = uid('o');
+  const discount = pq.adjusted ? { listTotal: pq.listSubtotal + Math.round(pq.listSubtotal * (pq.gstPct || 0) / 100), amount: pq.discount, label: pq.adjustLabel, note: pq.adjustNote, kind: adjust.kind, value: +adjust.value } : null;
   const payments = advance && +advance.amount > 0 ? [{ id: uid('p'), stage: 'advance', amount: +advance.amount, date: today(), method: advance.method }] : [];
   set(s => {
-    s.orders = [{ id, number, clientId, createdAt: today(), status: 'confirmed', by, items, dates, payments, total: pq.total, gstPct: pq.gstPct, priceIncomplete: !pq.complete, costs: { fabric: null, stitching: null, travel: null, other: 0, lines: {} }, notes: '' }, ...s.orders];
+    s.orders = [{ id, number, clientId, createdAt: today(), status: 'confirmed', by, items, dates, payments, total: pq.total, gstPct: pq.gstPct, priceIncomplete: !pq.complete, costs: { fabric: null, stitching: null, travel: null, other: 0, lines: {} }, notes: '', ...(discount ? { discount } : {}) }, ...s.orders];
     s.nextOrder = s.nextOrder + 1;
   });
   if (s0.live) {
@@ -265,13 +266,13 @@ export function createOrder({ clientId, items, dates, advance, by }) {
       for (const p of payments) await db.insert('payments', { ...p, orderId: id });
       const n = await db.orderNumber(id);
       set(s => { s.orders = s.orders.map(x => (x.id === id ? { ...x, number: n } : x)); });
-      await db.insert('activity', { id: uid('l'), clientId, text: `Order ${n} confirmed.` });
+      await db.insert('activity', { id: uid('l'), clientId, text: `Order ${n} confirmed.${discount ? ` ${discount.label} −${inr(discount.amount)}${discount.note ? ` (${discount.note})` : ''}.` : ''}` });
     });
     setStage(clientId, 'confirmed');
     return id;
   }
   setStage(clientId, 'confirmed');
-  log(clientId, `Order ${number} confirmed.`);
+  log(clientId, `Order ${number} confirmed.${discount ? ` ${discount.label} −${inr(discount.amount)}${discount.note ? ` (${discount.note})` : ''}.` : ''}`);
   return id;
 }
 // An order entered by hand, as in the Client Book: garments, the order value
