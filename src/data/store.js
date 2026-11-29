@@ -205,6 +205,23 @@ export function setStage(id, stage, extra = {}) {
   updateClient(id, { stage, stageSince: today(), ...extra });
   log(id, `Moved to ${stage}${extra.lostReason ? ` (${extra.lostReason})` : ''}.`);
 }
+// The next fitting or delivery an open order is waiting for: which one, the
+// date set on the order, and the visit booked for it (if any).
+const FIT = { trial1: 'Trial 1', trial2: 'Trial 2', delivery: 'Delivery' };
+export function nextFitting(o, s = state) {
+  if (!o || o.status === 'delivered') return null;
+  const since = o.createdAt || '';
+  const done = type => s.appointments.some(a => a.clientId === o.clientId && a.type === type && a.status === 'done' && a.date >= since);
+  let key;
+  if (['confirmed', 'production', 'trial1'].includes(o.status)) key = done('trial1') ? 'trial2' : 'trial1';
+  else if (o.status === 'trial2') key = done('trial2') ? 'delivery' : 'trial2';
+  else return null;
+  const appt = s.appointments.filter(a => a.clientId === o.clientId && a.type === key && a.status === 'scheduled' && a.date >= since)
+    .sort((a, b) => (a.date + a.time < b.date + b.time ? -1 : 1))[0] || null;
+  const date = appt ? appt.date : (o.dates || {})[key] || '';
+  return date ? { key, label: FIT[key], date, appt } : null;
+}
+
 // The client called a visit off without a new date. The visit is parked as
 // postponed, and a "call to rebook" reminder goes to whoever was going.
 // Before an order, the client moves to On hold until then.
@@ -228,6 +245,11 @@ export function addAppointment(data) {
   const row = { id, status: 'scheduled', notes: '', ...data };
   set(s => { s.appointments = [...s.appointments, row]; });
   persist(db => db.insert('appointments', row));
+  // Booking a fitting or delivery puts its date on the client's open order.
+  if (FIT[data.type]) {
+    const o = get().orders.filter(x => x.clientId === data.clientId && x.status !== 'delivered').sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0];
+    if (o && (o.dates || {})[data.type] !== data.date) updateOrder(o.id, { dates: { ...(o.dates || {}), [data.type]: data.date } });
+  }
   // A new date for a postponed client clears the "call to rebook" reminder.
   get().tasks.filter(t => !t.done && t.clientId === data.clientId && isRebook(t)).forEach(t => {
     set(s => { s.tasks = s.tasks.map(x => (x.id === t.id ? { ...x, done: true } : x)); });

@@ -88,7 +88,7 @@ export function OrderView({ id }) {
           <dt>Delivery</dt><dd>{when(o.dates.delivery)}</dd>
           {c.eventDate && <><dt>His event</dt><dd style={late ? { color: 'var(--late)' } : null}>{fmtDate(c.eventDate)}{late ? ' — before delivery' : ` · ${diffDays(c.eventDate, o.dates.delivery || today())} days after delivery`}</dd></>}
         </dl>
-        {can(me, 'book') && <div className="row wrap"><button className="btn small ghost" onClick={() => app.open(<DatesSheet order={o} />)}>Change dates</button><button className="btn small ghost" onClick={() => app.open(<BookSheet clientId={c.id} type={o.status === 'trial1' || o.status === 'trial2' ? 'trial2' : 'trial1'} />)}>Book the fitting</button></div>}
+        {can(me, 'book') && <div className="row wrap"><button className="btn small ghost" onClick={() => app.open(<DatesSheet order={o} />)}>Change dates</button><button className="btn small ghost" onClick={() => app.open(<BookSheet clientId={c.id} type={(S.nextFitting(o) || {}).key || (o.status === 'trial1' || o.status === 'trial2' ? 'trial2' : 'trial1')} date={(S.nextFitting(o) || {}).date} />)}>Book the fitting</button></div>}
       </section>
 
       <section className="sec">
@@ -150,7 +150,13 @@ function DatesSheet({ order }) {
   const [d, setD] = useState({ ...order.dates });
   return (
     <Sheet eyebrow={order.number} title="Fitting and delivery dates"
-      foot={<><button className="btn ghost" onClick={app.close}>Cancel</button><button className="btn primary" onClick={() => { S.updateOrder(order.id, { dates: d }); S.log(order.clientId, `${order.number} dates changed.`); app.close(); app.toast('Dates saved'); }}>Save</button></>}>
+      foot={<><button className="btn ghost" onClick={app.close}>Cancel</button><button className="btn primary" onClick={() => {
+        S.updateOrder(order.id, { dates: d });
+        // A visit already booked for a fitting follows its new date (same time).
+        S.get().appointments.filter(a => a.clientId === order.clientId && a.status === 'scheduled' && ['trial1', 'trial2', 'delivery'].includes(a.type) && d[a.type] && a.date !== d[a.type] && a.date >= order.createdAt)
+          .forEach(a => S.updateAppointment(a.id, { date: d[a.type] }));
+        S.log(order.clientId, `${order.number} dates changed.`); app.close(); app.toast('Dates saved');
+      }}>Save</button></>}>
       <div className="form">
         <Field label="Trial 1"><input id="ds-1" type="date" value={d.trial1} onChange={e => setD(x => ({ ...x, trial1: e.target.value }))} /></Field>
         <Field label="Trial 2"><input id="ds-2" type="date" value={d.trial2} onChange={e => setD(x => ({ ...x, trial2: e.target.value }))} /></Field>

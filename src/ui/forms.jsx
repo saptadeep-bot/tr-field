@@ -109,12 +109,12 @@ export function EditClientSheet({ clientId }) {
 }
 
 // ---------- book a visit ----------
-export function BookSheet({ clientId, type = 'consult', appt }) {
+export function BookSheet({ clientId, type = 'consult', appt, date }) {
   const app = useApp();
   const s = useStore();
   const c = S.clientById(clientId, s);
   const me = S.me(s);
-  const [v, setV] = useState(appt ? { ...appt } : { type, date: addDays(today(), 1), time: '11:00', assignedTo: c.assignedTo || me.id, notes: '' });
+  const [v, setV] = useState(appt ? { ...appt } : { type, date: date && date >= today() ? date : addDays(today(), 1), time: '11:00', assignedTo: c.assignedTo || me.id, notes: '' });
   const up = (k, val) => setV(x => ({ ...x, [k]: val }));
   const save = () => {
     if (appt) { S.updateAppointment(appt.id, { date: v.date, time: v.time, type: v.type, assignedTo: v.assignedTo, notes: v.notes }); S.log(clientId, `${apptLabel(v.type)} moved to ${fmtDate(v.date)}.`); app.toast('Visit moved'); }

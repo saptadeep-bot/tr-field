@@ -88,6 +88,7 @@ function TeamToday() {
       )}
 
       <Postponed items={parked} />
+      <Fittings orders={s.orders.filter(o => me.role !== 'rep' || (S.clientById(o.clientId, s) || {}).assignedTo === me.id || o.by === me.id)} />
 
       <section className="sec">
         <div className="sec-h"><h2 className="h2">Visits today</h2><span className="count">{todays.length}</span></div>
@@ -177,6 +178,39 @@ export function FollowRow({ f, hideClient }) {
       </button>
       <button className="iconbtn" aria-label="Snooze two days" title="Snooze two days" onClick={() => { S.snoozeFollowUp(f, 2); app.toast('Moved to ' + fmtDate(addDays(today(), 2))); }}><Icon n="snooze" /></button>
     </div>
+  );
+}
+
+// Open orders' next fitting or delivery, soonest first: the date set on the
+// order, and whether a visit is booked for it.
+function Fittings({ orders, showOwner }) {
+  const app = useApp();
+  const s = useStore();
+  const me = S.me(s);
+  const t = today();
+  const rows = orders.map(o => ({ o, f: S.nextFitting(o, s) })).filter(r => r.f && r.f.date <= addDays(t, 30))
+    .sort((a, b) => (a.f.date === b.f.date ? 0 : a.f.date < b.f.date ? -1 : 1));
+  if (!rows.length) return null;
+  return (
+    <section className="sec">
+      <div className="sec-h"><h2 className="h2">Trials &amp; deliveries</h2><span className="count">{rows.length} in the next 30 days</span></div>
+      <div className="list">{rows.map(({ o, f }) => {
+        const c = S.clientById(o.clientId, s) || {};
+        const late = f.date < t;
+        return (
+          <div className="item" key={o.id}>
+            <div className="item-main press" role="button" tabIndex={0} onClick={() => app.push({ view: 'order', id: o.id })}>
+              <div className="item-title">{c.name}</div>
+              <div className="item-sub">{[f.label, o.number, c.city, showOwner ? S.userName(c.assignedTo, s) : ''].filter(Boolean).join(' · ')}</div>
+              <div className="tiny" style={{ marginTop: 2, color: late ? 'var(--late)' : 'var(--fg)' }}>
+                {rel(f.date)}{f.appt ? `${f.appt.time ? `, ${fmtTime(f.appt.time)}` : ''} · booked` : ' · date set, visit not booked'}
+              </div>
+            </div>
+            {!f.appt && can(me, 'book') && <button className="btn small" onClick={() => app.open(<BookSheet clientId={c.id} type={f.key} date={f.date} />)}>Book</button>}
+          </div>
+        );
+      })}</div>
+    </section>
   );
 }
 
@@ -286,6 +320,7 @@ function OwnerToday() {
         })}</div> : <p className="small muted" style={{ margin: 0 }}>Nothing booked for the next seven days{city !== 'All' ? ` in ${city}` : ''}.</p>}
       </section>
 
+      <Fittings orders={open} showOwner />
       <Postponed items={parked} showOwner />
 
       <section className="sec">
