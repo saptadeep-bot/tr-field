@@ -34,7 +34,7 @@ export function CostSection({ o }) {
         <dd style={{ fontWeight: 500 }}>{inr(k.profit)} · {pct(k.margin)}{!k.complete && <div className="tiny" style={{ color: 'var(--late)', fontWeight: 400 }}>Not final: {k.missing.join(', ')} missing</div>}</dd>
       </dl>
       <div className="tiny muted" style={{ marginTop: 8 }}>
-        {k.lines.map(l => `${l.label}: cloth ${l.cloth != null ? `${inr(l.cloth)} (${l.dealer || 'dealer?'} ${inr(l.rate)}/m × ${l.metres} m${l.qty > 1 ? ` × ${l.qty}` : ''})` : 'rate missing'}, stitching ${l.stitch != null ? inr(l.stitch) : '—'}`).join(' · ')}
+        {k.lines.map(l => `${l.label}: cloth ${l.clothFrom === 'client' ? "client's own" : l.cloth != null ? `${inr(l.cloth)} (${l.dealer || 'dealer?'} ${inr(l.rate)}/m × ${l.metres} m${l.qty > 1 ? ` × ${l.qty}` : ''})` : 'rate missing'}, stitching ${l.stitch != null ? inr(l.stitch) : '—'}`).join(' · ')}
       </div>
     </section>
   );

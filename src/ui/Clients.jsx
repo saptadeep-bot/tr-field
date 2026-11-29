@@ -128,7 +128,7 @@ export function ClientView({ id, startTab }) {
             <div className="item-end">
               {a.status === 'scheduled'
                 ? <div className="row" style={{ gap: 6 }}><button className="btn small ghost" onClick={() => app.open(<BookSheet clientId={id} appt={a} />)}>Move</button><button className="btn small" onClick={() => app.open(<OutcomeSheet appt={a} />)}>Done</button></div>
-                : <span className={a.status === 'done' ? 'pill ok' : 'pill late'}>{a.status === 'done' ? 'Done' : 'Missed'}</span>}
+                : <span className={a.status === 'done' ? 'pill ok' : a.status === 'postponed' ? 'pill gold' : 'pill late'}>{({ done: 'Done', postponed: 'Postponed', cancelled: 'Cancelled' })[a.status] || 'Missed'}</span>}
             </div>
           </div>
         ))}</div> : <Empty title="No visits yet." />}

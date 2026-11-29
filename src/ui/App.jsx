@@ -22,6 +22,25 @@ const TABS = {
   more: { label: 'More', icon: 'more' }
 };
 
+// If a screen fails to draw, say so and offer a way back instead of a blank page.
+class Guard extends React.Component {
+  constructor(p) { super(p); this.state = { err: null }; }
+  static getDerivedStateFromError(err) { return { err }; }
+  componentDidCatch(err) { console.error(err); }
+  componentDidUpdate(prev) { if (prev.k !== this.props.k && this.state.err) this.setState({ err: null }); }
+  render() {
+    if (!this.state.err) return this.props.children;
+    return (
+      <div className="stack" style={{ paddingTop: 24 }}>
+        <h1 className="h1">Something went wrong here</h1>
+        <p className="small muted" style={{ margin: 0 }}>This screen couldn't be shown. Nothing you saved is lost.</p>
+        <div className="row" style={{ gap: 8 }}><button className="btn" onClick={() => { this.setState({ err: null }); this.props.onBack(); }}>Go back</button><button className="btn ghost" onClick={() => location.reload()}>Reload</button></div>
+        <p className="tiny muted" style={{ margin: 0 }}>{String(this.state.err && this.state.err.message || this.state.err)}</p>
+      </div>
+    );
+  }
+}
+
 export function App() {
   const app = useAppState();
   const s = useStore();
@@ -94,7 +113,7 @@ export function App() {
             </button>
           </div>
         </header>
-        <main className="main">{body}</main>
+        <main className="main"><Guard k={(top ? top.view + top.id : tab)} onBack={() => (top ? app.back() : app.go('today'))}>{body}</Guard></main>
         <nav className="nav" aria-label="Main">
           <div className="nav-in">
             {tabs.map(t => (

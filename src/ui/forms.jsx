@@ -155,8 +155,10 @@ export function OutcomeSheet({ appt }) {
   const [note, setNote] = useState('');
   const [reason, setReason] = useState(LOST_REASONS[0]);
   const [follow, setFollow] = useState(addDays(today(), 3));
+  const [callBack, setCallBack] = useState(addDays(today(), 7));
   const order = s.orders.filter(o => o.clientId === c.id && o.status !== 'delivered')[0];
   const save = () => {
+    if (out === 'postponed') { S.postponeVisit(appt, callBack, note.trim()); app.close(); app.toast(`Parked under Postponed — call back ${fmtDate(callBack)}`); return; }
     S.updateAppointment(appt.id, { status: out === 'noshow' ? 'no-show' : 'done', notes: note });
     const label = apptLabel(appt.type);
     if (out === 'noshow') { S.log(c.id, `${label}: client not available.${note ? ' ' + note : ''}`); app.close(); app.toast('Marked as missed — rebook from the client page'); return; }
@@ -197,8 +199,10 @@ export function OutcomeSheet({ appt }) {
             <Opt on={out === 'alter'} onClick={() => setOut('alter')} title="Adjustments needed" sub="Opens the measurement form to note what changes." />
           </>}
           {appt.type === 'delivery' && <Opt on={out === 'delivered'} onClick={() => setOut('delivered')} title="Delivered" sub="The final 20% and a check-in a week later are added to follow-ups." />}
+          <Opt on={out === 'postponed'} onClick={() => setOut('postponed')} title="Client postponed, no new date" sub="Parks it under Postponed with a reminder to call back." />
           <Opt on={out === 'noshow'} onClick={() => setOut('noshow')} title="Client wasn't available" />
         </div>
+        {out === 'postponed' && <CallBack value={callBack} onChange={setCallBack} />}
         {out === 'think' && <Field label="Follow up on"><input id="oc-f" type="date" value={follow} onChange={e => setFollow(e.target.value)} /></Field>}
         {out === 'lost' && <Field label="Reason"><select id="oc-r" value={reason} onChange={e => setReason(e.target.value)}>{LOST_REASONS.map(r => <option key={r}>{r}</option>)}</select></Field>}
         <Field label="Notes"><textarea id="oc-n" value={note} onChange={e => setNote(e.target.value)} placeholder="What he liked, what he pushed back on" /></Field>
@@ -275,13 +279,45 @@ function ToldSheet({ clientId, who }) {
   );
 }
 
+// When to call a postponed client back: quick picks or a date.
+function CallBack({ value, onChange }) {
+  const picks = [[3, 'In 3 days'], [7, 'Next week'], [14, 'In 2 weeks'], [30, 'In a month']];
+  const key = (picks.find(([d]) => addDays(today(), d) === value) || [])[0];
+  return (
+    <div className="stack-s">
+      <div className="eyebrow">Call him back</div>
+      <Chips wrap value={key ? String(key) : ''} onChange={d => onChange(addDays(today(), +d))} options={picks.map(([d, l]) => ({ key: String(d), label: l }))} />
+      <input id="pp-date" type="date" value={value} min={today()} onChange={e => e.target.value && onChange(e.target.value)} aria-label="Call back on" />
+    </div>
+  );
+}
+
+// The client called the visit off and will decide later.
+function PostponeSheet({ appt }) {
+  const app = useApp();
+  const c = S.clientById(appt.clientId);
+  const [due, setDue] = useState(addDays(today(), 7));
+  const [note, setNote] = useState('');
+  return (
+    <Sheet eyebrow={`${apptLabel(appt.type)} · ${c.name}`} title="Postponed by the client"
+      foot={<><button className="btn ghost" onClick={app.close}>Back</button><button className="btn primary" onClick={() => { S.postponeVisit(appt, due, note.trim()); app.close(); app.toast(`Parked under Postponed — call back ${fmtDate(due)}`); }}>Postpone</button></>}>
+      <div className="form">
+        <p className="small" style={{ margin: 0 }}>The visit comes off the calendar and goes under <b>Postponed</b> on the home screen, with a reminder to call {c.name.split(' ')[0]} back. Booking a new date clears it.</p>
+        <CallBack value={due} onChange={setDue} />
+        <Field label="What did he say?"><textarea id="pp-note" value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. Travelling this week, call after the 5th" /></Field>
+      </div>
+    </Sheet>
+  );
+}
+
 // Call a visit off. Whoever was going is told.
 function CancelVisit({ appt }) {
   const app = useApp();
   const [sure, setSure] = useState(false);
   return (
-    <div className="row between" style={{ alignItems: 'center' }}>
+    <div className="row between wrap" style={{ alignItems: 'center', gap: 8 }}>
       <span className="tiny muted">Not happening?</span>
+      <button type="button" className="btn ghost small" onClick={() => app.open(<PostponeSheet appt={appt} />)}>Client postponed</button>
       <button type="button" className="btn ghost small" style={sure ? { color: 'var(--late)', borderColor: 'var(--late)' } : null}
         onClick={() => { if (!sure) { setSure(true); return; } S.updateAppointment(appt.id, { status: 'cancelled' }); S.log(appt.clientId, `${apptLabel(appt.type)} on ${fmtDate(appt.date)} cancelled.`); app.close(); app.toast('Visit cancelled'); }}>
         {sure ? 'Tap again to cancel the visit' : 'Cancel this visit'}

@@ -28,7 +28,9 @@ function TeamToday() {
   // New leads handed to this rep that haven't been visited yet, newest first.
   const leads = me.role === 'rep' ? s.clients.filter(c => c.assignedTo === me.id && ['new', 'booked'].includes(c.stage))
     .sort((a, b) => ((a.stageSince || a.createdAt) < (b.stageSince || b.createdAt) ? 1 : -1)) : [];
-  const fus = S.followUps(me, s);
+  const all = S.followUps(me, s);
+  const parked = all.filter(f => f.kind === 'rebook').sort((a, b) => (a.due < b.due ? -1 : 1));
+  const fus = all.filter(f => f.kind !== 'rebook');
   // Most recent first, oldest at the bottom.
   const due = fus.filter(f => f.due <= t).sort((a, b) => (a.due === b.due ? 0 : a.due < b.due ? 1 : -1));
   const soon = fus.filter(f => f.due > t && f.due <= addDays(t, 3));
@@ -84,6 +86,8 @@ function TeamToday() {
           })}</div>
         </section>
       )}
+
+      <Postponed items={parked} />
 
       <section className="sec">
         <div className="sec-h"><h2 className="h2">Visits today</h2><span className="count">{todays.length}</span></div>
@@ -176,6 +180,38 @@ export function FollowRow({ f, hideClient }) {
   );
 }
 
+// Visits the client called off without a new date: who to call back, and when.
+function Postponed({ items, showOwner }) {
+  const app = useApp();
+  const s = useStore();
+  const me = S.me(s);
+  if (!items.length) return null;
+  const t = today();
+  const dueNow = items.filter(f => f.due <= t).length;
+  return (
+    <section className="sec">
+      <div className="sec-h"><h2 className="h2">Postponed</h2><span className="count">{dueNow ? `${dueNow} to call` : items.length}</span></div>
+      <div className="list">{items.map(f => {
+        const c = S.clientById(f.clientId, s);
+        const last = s.appointments.filter(a => a.clientId === f.clientId && a.status === 'postponed').sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+        return (
+          <div className="item" key={f.key}>
+            <div className="item-main press" role="button" tabIndex={0} onClick={() => app.push({ view: 'client', id: c.id })}>
+              <div className="item-title">{c.name}</div>
+              <div className="item-sub">{[last ? `${apptLabel(last.type)} was ${fmtDate(last.date)}` : '', c.city, showOwner ? S.userName(f.owner, s) : '', last && last.outcome ? last.outcome : ''].filter(Boolean).join(' · ')}</div>
+              <div className="tiny" style={{ marginTop: 2, color: f.due <= t ? 'var(--late)' : 'var(--fg)' }}>{f.due < t ? `Call back — overdue since ${fmtDate(f.due)}` : f.due === t ? 'Call back today' : `Call back ${rel(f.due)}`}</div>
+            </div>
+            <div className="row" style={{ gap: 6 }}>
+              {c.phone && <a className="btn small ghost" href={`tel:${c.phone.replace(/\s/g, '')}`} aria-label={`Call ${c.name}`}><Icon n="phone" style={{ width: 16, height: 16 }} /></a>}
+              {can(me, 'book') && <button className="btn small" onClick={() => app.open(<BookSheet clientId={c.id} type={last ? last.type : 'consult'} />)}>Book</button>}
+            </div>
+          </div>
+        );
+      })}</div>
+    </section>
+  );
+}
+
 // The owner's home: sales, every city's visits for today and the week, the
 // orders in the making (newest first), then follow-ups for clients still in play.
 const DONE = ['delivered', 'lost', 'closed'];
@@ -192,7 +228,9 @@ function OwnerToday() {
   const open = s.orders
     .filter(o => o.status !== 'delivered' && !DONE.includes((S.clientById(o.clientId, s) || {}).stage) && inCity(S.clientById(o.clientId, s)))
     .sort((a, b) => (a.createdAt === b.createdAt ? (a.number < b.number ? 1 : -1) : a.createdAt < b.createdAt ? 1 : -1));
-  const fus = S.followUps(me, s).filter(f => !DONE.includes((S.clientById(f.clientId, s) || {}).stage) && inCity(S.clientById(f.clientId, s)));
+  const all = S.followUps(me, s).filter(f => !DONE.includes((S.clientById(f.clientId, s) || {}).stage) && inCity(S.clientById(f.clientId, s)));
+  const parked = all.filter(f => f.kind === 'rebook').sort((a, b) => (a.due < b.due ? -1 : 1));
+  const fus = all.filter(f => f.kind !== 'rebook');
   const due = fus.filter(f => f.due <= t).sort((a, b) => (a.due === b.due ? 0 : a.due < b.due ? 1 : -1));
   const inbox = s.clients.filter(c => c.source === 'telecrm' && !c.assignedTo && !DONE.includes(c.stage));
   const hour = new Date().getHours();
@@ -247,6 +285,8 @@ function OwnerToday() {
           );
         })}</div> : <p className="small muted" style={{ margin: 0 }}>Nothing booked for the next seven days{city !== 'All' ? ` in ${city}` : ''}.</p>}
       </section>
+
+      <Postponed items={parked} showOwner />
 
       <section className="sec">
         <div className="sec-h"><h2 className="h2">Open orders</h2><span className="count">{open.length}</span></div>

@@ -299,3 +299,7 @@ button.item:active, .press:active { opacity: .65; }
 
 /* links styled as buttons (e.g. WhatsApp) */
 a.btn { text-decoration: none; }
+
+/* a field that opens a picker (client search) */
+.f .pick { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; text-align: left; min-height: 44px; padding: 10px 12px; border: 1px solid var(--rule); background: var(--panel); color: var(--fg); border-radius: var(--r); font: inherit; cursor: pointer; }
+.f .pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

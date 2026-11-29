@@ -96,6 +96,15 @@ select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a
 set role authenticated;
 select pg_temp.expect('another rep can''t see that phone', (select count(*) from push_subscriptions) = 0);
 reset role;
+-- a visit postponed by the client (needs 06_postponed_visits.sql)
+delete from notifications;
+insert into appointments (id, client_id, type, date, time, assigned_to) values ('na9', 'n1', 'consult', '2026-12-10', '12:00', '00000000-0000-0000-0000-00000000000a');
+delete from notifications;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+set role authenticated;
+update appointments set status = 'postponed', outcome = 'Travelling this week' where id = 'na9';
+reset role;
+select pg_temp.expect('rep told the visit is postponed', pg_temp.body('rep.a@x.com', 'Visit postponed:%') = 'Consultation Thu 10 Dec, 12:00 pm is off for now — Travelling this week. Call back to rebook.');
 select pg_temp.expect('indian money format', inr(12345678) = '₹1,23,45,678' and inr(999) = '₹999' and inr(1000) = '₹1,000');
 
 select case when ok then 'PASS' else 'FAIL' end as result, test from results;

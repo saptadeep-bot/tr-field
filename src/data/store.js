@@ -3,7 +3,7 @@ import { seed } from './seed.js';
 import { priceQuote } from './pricing.js';
 import { diffForms, reasonLabel } from './measureForm.js';
 import { today, nowTime, addDays, diffDays, uid, inr } from './util.js';
-import { can, PAY_STAGES, stageIndex } from './catalog.js';
+import { can, PAY_STAGES, stageIndex, apptLabel } from './catalog.js';
 
 // One store for both builds. Every action changes the copy on screen at once.
 // In the preview that copy is all there is (kept in this browser). In the live
@@ -142,7 +142,7 @@ export function followUps(user, s = state) {
     if (c.stage === 'new' && !next) push(`book:${c.id}:${c.stageSince}`, c.id, c.source === 'telecrm' && !c.assignedTo ? 'Assign a rep and book the consultation' : 'Call and book the consultation', addDays(c.stageSince, 1) < t ? addDays(c.stageSince, 1) : t, c.assignedTo, 'book');
     if (c.stage === 'quoted') push(`quote:${c.id}:${c.stageSince}`, c.id, 'Follow up on the quote', addDays(c.stageSince, 2), c.assignedTo, 'sales');
     if (c.stage === 'visited') push(`visit:${c.id}:${c.stageSince}`, c.id, 'Follow up after the consultation', c.followUpOn || addDays(c.stageSince, 3), c.assignedTo, 'sales');
-    if (c.stage === 'hold') push(`hold:${c.id}:${c.stageSince}`, c.id, 'Check back in', c.followUpOn || addDays(c.stageSince, 14), c.assignedTo, 'sales');
+    if (c.stage === 'hold' && !s.tasks.some(x => !x.done && x.clientId === c.id && isRebook(x))) push(`hold:${c.id}:${c.stageSince}`, c.id, 'Check back in', c.followUpOn || addDays(c.stageSince, 14), c.assignedTo, 'sales');
   });
   s.orders.forEach(o => {
     const c = clientById(o.clientId, s); if (!c) return;
@@ -164,7 +164,7 @@ export function followUps(user, s = state) {
     if (o.status === 'delivered' && o.dates.delivery) push(`check:${o.id}`, c.id, 'Check in on fit, and ask for a photo in the suit', addDays(o.dates.delivery, 7), rep, 'care');
     if (o.status === 'production' && o.dates.trial1 && diffDays(o.dates.trial1, t) <= 3 && !tri) push(`book-t1:${o.id}`, c.id, `Book trial 1 — ${o.number}`, addDays(o.dates.trial1, -3) < t ? t : addDays(o.dates.trial1, -3), rep, 'book');
   });
-  s.tasks.filter(x => !x.done && ids.has(x.clientId)).forEach(x => out.push({ key: x.id, clientId: x.clientId, title: x.title, due: x.due, owner: x.assignedTo, kind: 'manual', auto: false }));
+  s.tasks.filter(x => !x.done && ids.has(x.clientId)).forEach(x => out.push({ key: x.id, clientId: x.clientId, title: x.title, due: x.due, owner: x.assignedTo, kind: isRebook(x) ? 'rebook' : 'manual', auto: false }));
   const mine = user.role === 'rep' ? out.filter(x => !x.owner || x.owner === user.id) : out;
   return mine.sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0));
 }
@@ -205,6 +205,19 @@ export function setStage(id, stage, extra = {}) {
   updateClient(id, { stage, stageSince: today(), ...extra });
   log(id, `Moved to ${stage}${extra.lostReason ? ` (${extra.lostReason})` : ''}.`);
 }
+// The client called a visit off without a new date. The visit is parked as
+// postponed, and a "call to rebook" reminder goes to whoever was going.
+// Before an order, the client moves to On hold until then.
+export const REBOOK = 'Call to rebook';
+export function isRebook(t) { return (t.title || '').startsWith(REBOOK); }
+export function postponeVisit(appt, due, note) {
+  const c = clientById(appt.clientId); if (!c) return;
+  const label = apptLabel(appt.type);
+  updateAppointment(appt.id, { status: 'postponed', outcome: note || '' });
+  addTask({ clientId: c.id, title: `${REBOOK} the ${label.toLowerCase()} (postponed)`, due, assignedTo: appt.assignedTo || c.assignedTo || '' });
+  if (['consult', 'measure'].includes(appt.type) && ['new', 'booked', 'visited', 'quoted'].includes(c.stage)) setStage(c.id, 'hold', { followUpOn: due });
+  log(c.id, `${label} postponed by the client. Call back by ${due}.${note ? ' ' + note : ''}`);
+}
 // Only move forward automatically; never drag a client back a stage.
 export function advanceStage(id, stage) {
   const c = clientById(id); if (!c) return;
@@ -215,6 +228,11 @@ export function addAppointment(data) {
   const row = { id, status: 'scheduled', notes: '', ...data };
   set(s => { s.appointments = [...s.appointments, row]; });
   persist(db => db.insert('appointments', row));
+  // A new date for a postponed client clears the "call to rebook" reminder.
+  get().tasks.filter(t => !t.done && t.clientId === data.clientId && isRebook(t)).forEach(t => {
+    set(s => { s.tasks = s.tasks.map(x => (x.id === t.id ? { ...x, done: true } : x)); });
+    persist(db => db.update('tasks', t.id, { done: true }));
+  });
   return id;
 }
 export function updateAppointment(id, patch) {

@@ -2,8 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useApp, Icon, Empty, Sheet, Field, Chips, Opt } from './kit.jsx';
 import * as S from '../data/store.js';
 import { useStore } from '../data/store.js';
-import { can, PAY_METHODS } from '../data/catalog.js';
-import { GARMENTS, garment, tierLabel, priceLine, priceQuote, character } from '../data/pricing.js';
+import { can, PAY_METHODS, stageLabel } from '../data/catalog.js';
+import { GARMENTS, garment, tierLabel, priceLine, priceQuote, character, OWN, OWN_LABEL } from '../data/pricing.js';
 import { today, addDays, inr, uid, fmtDate } from '../data/util.js';
 
 // The quote being built survives switching tabs.
@@ -37,12 +37,17 @@ export function Quote() {
     if (client) { S.advanceStage(client.id, 'quoted'); S.log(client.id, `Quote saved — ${inr(priced.total)}.`); }
     app.toast('Quote saved to ' + (client ? client.name : 'the client'));
   };
+  // What the total covers: no cloth when every garment is stitched from the client's own fabric.
+  const okL = priced.lines.filter(l => l.ok);
+  const includes = okL.length && okL.every(l => l.own) ? 'stitching, fittings at home, delivery and GST (your own fabric)'
+    : okL.some(l => l.own) ? 'cloth where we supply it, construction, fittings at home, delivery and GST' : 'cloth, construction, fittings at home, delivery and GST';
   const copyText = () => {
     const lines = priced.lines.filter(l => l.ok).map(l => {
       const f = l.fabric;
-      return `${garment(l.item.garment).label}${l.qty > 1 ? ` × ${l.qty}` : ''}, ${tierLabel(l.item.tier).toLowerCase()} — ${f.house}, ${[(f.colour || '').toLowerCase(), f.composition].filter(Boolean).join(' ')}${f.weave ? ', ' + f.weave.toLowerCase() : ''}: ${inr(l.lineTotal)}`;
+      const cloth = l.own ? 'stitching only, your own fabric' : `${f.house}, ${[(f.colour || '').toLowerCase(), f.composition].filter(Boolean).join(' ')}${f.weave ? ', ' + f.weave.toLowerCase() : ''}`;
+      return `${garment(l.item.garment).label}${l.qty > 1 ? ` × ${l.qty}` : ''}, ${tierLabel(l.item.tier).toLowerCase()} — ${cloth}: ${inr(l.lineTotal)}`;
     });
-    const text = `${client ? client.name + ' — ' : ''}your quote from Turn & River\n\n${lines.join('\n')}\n\nSubtotal ${inr(priced.subtotal)}\nGST ${priced.gstPct}%: ${inr(priced.gst)}\nTotal ${inr(priced.total)}, including cloth, construction, fittings at home, delivery and GST.\n50% to begin, 30% at the trial, 20% on delivery.`;
+    const text = `${client ? client.name + ' — ' : ''}your quote from Turn & River\n\n${lines.join('\n')}\n\nSubtotal ${inr(priced.subtotal)}\nGST ${priced.gstPct}%: ${inr(priced.gst)}\nTotal ${inr(priced.total)}, including ${includes}.\n50% to begin, 30% at the trial, 20% on delivery.`;
     const done = () => app.toast('Copied — paste it into WhatsApp');
     try { navigator.clipboard.writeText(text).then(done, () => app.open(<CopySheet text={text} />)); } catch (e) { app.open(<CopySheet text={text} />); }
   };
@@ -54,12 +59,11 @@ export function Quote() {
           <h1 className="h1">Quote</h1>
           {(q.items.length > 0 || q.clientId) && <button className="link" onClick={() => setQ(blank())}>Start a new one</button>}
         </div>
-        <label className="f"><span>For</span>
-          <select id="qt-client" value={q.clientId} onChange={e => setQ(x => ({ ...x, clientId: e.target.value }))}>
-            <option value="">No client yet — just pricing</option>
-            {clients.map(c => <option key={c.id} value={c.id}>{c.name} — {c.city}</option>)}
-          </select>
-        </label>
+        <div className="f"><span>For</span>
+          <button id="qt-client" type="button" className="pick" onClick={() => app.open(<ClientPicker clients={clients} value={q.clientId} onPick={id => setQ(x => ({ ...x, clientId: id }))} />)}>
+            <span>{client ? `${client.name} — ${client.city}` : 'No client yet — just pricing'}</span><Icon n="search" style={{ width: 16, height: 16, flex: 'none' }} />
+          </button>
+        </div>
         {saved && <div className="tiny muted">Saved quote of {fmtDate(q.createdAt)}. Changes need saving again.</div>}
       </header>
 
@@ -72,7 +76,7 @@ export function Quote() {
           <div className="row between small num" style={{ padding: '4px 0 10px' }}><span className="muted">GST {priced.gstPct}%</span><span>{inr(priced.gst)}</span></div>
           <div className="total"><span className="eyebrow">Total</span><b>{inr(priced.total)}</b></div>
           <div className="tiny muted" style={{ textAlign: 'right' }}>
-            Includes cloth, construction, fittings at home, delivery and GST
+            Includes {includes}
           </div>
           {!priced.complete && <p className="small" style={{ color: 'var(--late)' }}>One garment has no price yet — its stitching charge or cloth consumption isn't set. {owner ? 'Set it under More → Pricing rules.' : 'Ask Saptadeep to set it.'}</p>}
           {owner && priced.complete && <OwnerSummary priced={priced} />}
@@ -105,6 +109,7 @@ function QuoteLine({ l, owner, onQty, onRemove, onEdit }) {
         <div className="item-title">{g.label}{l.qty > 1 ? ` × ${l.qty}` : ''} <span className="muted" style={{ fontWeight: 400 }}>· {tierLabel(l.item.tier)}</span></div>
         {f && <div className="small" style={{ marginTop: 2 }}><span className="swatch" style={{ background: swatchColour(f.colour) }} />{f.house} · {f.mill !== '—' ? `${f.mill} · ` : ''}{f.design}</div>}
         {f && <div className="item-sub">{character(f)}</div>}
+        {l.own && <div className="small" style={{ marginTop: 2 }}>{OWN_LABEL} · stitching only</div>}
       </div>
       <div className="price">{l.ok ? inr(l.lineTotal) : '—'}</div>
       {l.ok && <div className="small muted num" style={{ gridColumn: '1 / -1' }}>Stitching {inr(l.stitching)}</div>}
@@ -123,7 +128,7 @@ function QuoteLine({ l, owner, onQty, onRemove, onEdit }) {
         <div className="costbox">
           <dl className="kv num">
             <dt>Stitching</dt><dd>{inr(l.stitching)}</dd>
-            <dt>Cloth ex-mill</dt><dd>{inr(((f.cost || {}).rate || 0) * l.metres * l.qty)}</dd>
+            <dt>Cloth ex-mill</dt><dd>{inr((((f || {}).cost || {}).rate || 0) * l.metres * l.qty)}</dd>
             <dt>Cloth in the price</dt><dd>{inr(l.cloth * l.qty)}</dd>
           </dl>
         </div>
@@ -133,7 +138,7 @@ function QuoteLine({ l, owner, onQty, onRemove, onEdit }) {
 }
 
 function OwnerSummary({ priced }) {
-  const exMill = priced.lines.reduce((t, l) => t + (l.ok ? (((l.fabric.cost || {}).rate || 0) * l.metres * l.qty) : 0), 0);
+  const exMill = priced.lines.reduce((t, l) => t + (l.ok ? ((((l.fabric || {}).cost || {}).rate || 0) * l.metres * l.qty) : 0), 0);
   const stitch = priced.lines.reduce((t, l) => t + (l.ok ? l.stitching : 0), 0);
   return (
     <div className="card" style={{ marginTop: 12 }}>
@@ -160,8 +165,11 @@ export function ClothPicker({ onPick, initial }) {
   const [tier, setTier] = useState(initial ? initial.tier : garment('twoPiece').def);
   const [term, setTerm] = useState('');
   const [fid, setFid] = useState(initial ? initial.fabricId : '');
+  const [whose, setWhose] = useState(initial && initial.fabricId === OWN ? 'own' : 'ours');
   const gd = garment(g);
-  const changeG = k => { setG(k); setTier(garment(k).def); setFid(''); };
+  const changeG = k => { setG(k); setTier(garment(k).def); if (whose === 'ours') setFid(''); };
+  const own = whose === 'own';
+  const ownPrice = priceLine({ garment: g, tier, qty: 1, fabricId: OWN }, null, s.pricing);
   const t = term.trim().toLowerCase();
   const list = s.fabrics.filter(f => gd.uses.includes(f.use)).filter(f => !t || [f.house, f.mill, f.design, f.colour, f.composition, f.weave, f.pattern].join(' ').toLowerCase().includes(t))
     .map(f => ({ f, p: priceLine({ garment: g, tier, qty: 1 }, f, s.pricing) }))
@@ -169,11 +177,20 @@ export function ClothPicker({ onPick, initial }) {
   const making = (s.pricing.making[tier] || {})[g];
   return (
     <Sheet eyebrow="Add to the quote" title="Garment and cloth"
-      foot={<><button className="btn ghost" onClick={app.close}>Cancel</button><button className="btn primary" disabled={!fid} onClick={() => { onPick({ garment: g, tier, fabricId: fid }); app.close(); }}>{initial ? 'Update' : 'Add'}</button></>}>
+      foot={<><button className="btn ghost" onClick={app.close}>Cancel</button><button className="btn primary" disabled={own ? !ownPrice.ok : !fid} onClick={() => { onPick(own ? { garment: g, tier, fabricId: OWN, cloth: OWN_LABEL } : { garment: g, tier, fabricId: fid, cloth: '' }); app.close(); }}>{initial ? 'Update' : 'Add'}</button></>}>
       <div className="form">
         <Field label="Garment"><Chips wrap value={g} onChange={changeG} options={GARMENTS.map(x => ({ key: x.key, label: x.label }))} /></Field>
         <Field label="Construction"><Chips wrap value={tier} onChange={setTier} options={gd.tiers.map(k => ({ key: k, label: tierLabel(k) }))} /></Field>
+        <Field label="Cloth"><Chips value={whose} onChange={w => { setWhose(w); setFid(w === 'own' ? OWN : ''); }} options={[{ key: 'ours', label: 'From our library' }, { key: 'own', label: "Client's own fabric" }]} /></Field>
         <div className="small muted num">Stitching for this: {making != null ? inr(making) : 'not set yet'}</div>
+        {own ? (
+          <section className="card" style={{ padding: 14 }}>
+            <div className="item-title">Stitching only — {gd.label}, {tierLabel(tier).toLowerCase()}</div>
+            <div className="small" style={{ marginTop: 4 }}>The client gives the cloth; we charge for the making and home service.</div>
+            <div className="num" style={{ marginTop: 8, fontSize: 20 }}>{ownPrice.ok ? inr(ownPrice.base + ownPrice.fee) : 'Stitching charge not set'}</div>
+            {ownPrice.ok && <div className="tiny muted">Stitching {inr(ownPrice.making)} + home service {inr(ownPrice.fee)}, before GST</div>}
+          </section>
+        ) : <>
         <label className="f search"><Icon n="search" /><input id="cp-q" type="search" value={term} onChange={e => setTerm(e.target.value)} placeholder="Colour, mill, design, weave" aria-label="Search cloth" /></label>
         <div>
           {list.length ? list.slice(0, 80).map(({ f, p }) => (
@@ -188,7 +205,44 @@ export function ClothPicker({ onPick, initial }) {
             </button>
           )) : <Empty title="No cloth matches." />}
         </div>
+        </>}
         <p className="tiny muted" style={{ margin: 0 }}>Prices shown are for this garment on its own, including home service, before 5% GST. On a quote with several garments the home-service fee is counted once, and GST is added on the total.</p>
+      </div>
+    </Sheet>
+  );
+}
+
+// Find the client by typing part of the name, phone number or city.
+function ClientPicker({ clients, value, onPick }) {
+  const app = useApp();
+  const [term, setTerm] = useState('');
+  const t = term.trim().toLowerCase();
+  const d = t.replace(/\D/g, '');
+  const match = c => !t || c.name.toLowerCase().includes(t) || (c.city || '').toLowerCase().includes(t) || (c.email || '').toLowerCase().includes(t) || (d.length >= 3 && (c.phone || '').replace(/\D/g, '').includes(d));
+  const recent = (a, b) => ((a.stageSince || a.createdAt || '') < (b.stageSince || b.createdAt || '') ? 1 : -1);
+  const list = clients.filter(match).sort((a, b) => {
+    if (t) { const sa = a.name.toLowerCase().startsWith(t) ? 0 : 1, sb = b.name.toLowerCase().startsWith(t) ? 0 : 1; if (sa !== sb) return sa - sb; }
+    return recent(a, b);
+  });
+  const pick = id => { onPick(id); app.close(); };
+  return (
+    <Sheet size="tall" eyebrow="Quote for" title="Choose the client">
+      <div className="form">
+        <label className="f search"><Icon n="search" /><input id="cp-client-q" type="search" autoFocus value={term} onChange={e => setTerm(e.target.value)} placeholder="Name, phone or city" aria-label="Search clients" /></label>
+        <div className="list">
+          {!t && <button className="item" onClick={() => pick('')}><div className="item-main"><div className="item-title" style={{ fontWeight: 400 }}>No client yet — just pricing</div></div>{!value && <Icon n="check" />}</button>}
+          {list.slice(0, 60).map(c => (
+            <button className="item" key={c.id} onClick={() => pick(c.id)} aria-pressed={value === c.id}>
+              <div className="item-main">
+                <div className="item-title">{c.name}</div>
+                <div className="item-sub">{[c.city, c.phone, stageLabel(c.stage)].filter(Boolean).join(' · ')}</div>
+              </div>
+              {value === c.id && <Icon n="check" />}
+            </button>
+          ))}
+        </div>
+        {!list.length && <Empty title="No client matches.">Check the spelling, or add him from Clients first.</Empty>}
+        {!t && clients.length > 60 && <p className="tiny muted" style={{ margin: 0 }}>Most recent first. Type to find anyone else.</p>}
       </div>
     </Sheet>
   );
@@ -234,7 +288,7 @@ export function OrderSheet({ clientId, items, total, onDone }) {
         <div className="eyebrow">Specifications for the workroom</div>
         {items.map(i => {
           const f = s.fabrics.find(x => x.id === i.fabricId);
-          return <Field key={i.id} label={`${garment(i.garment).label} — ${f ? f.house : ''}`}><textarea id={`os-sp-${i.id}`} value={specs[i.id]} onChange={e => setSpecs(x => ({ ...x, [i.id]: e.target.value }))} placeholder="Anything beyond the measurement form" style={{ minHeight: 64 }} /></Field>;
+          return <Field key={i.id} label={`${garment(i.garment).label} — ${f ? f.house : i.fabricId === OWN ? OWN_LABEL : ''}`}><textarea id={`os-sp-${i.id}`} value={specs[i.id]} onChange={e => setSpecs(x => ({ ...x, [i.id]: e.target.value }))} placeholder="Anything beyond the measurement form" style={{ minHeight: 64 }} /></Field>;
         })}
         <div className="eyebrow">Advance — 50%</div>
         <div className="stack-s">

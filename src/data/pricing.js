@@ -50,8 +50,18 @@ export function landedPerMetre(fabric, P) {
 
 // Price one garment line. Returns null pieces when a rule is not set yet,
 // so the screen can say "price not set" instead of inventing one.
+// Cloth the client brings: we only stitch, so the line is the stitching charge.
+export const OWN = 'own';
+export const OWN_LABEL = "Client's own fabric";
 export function priceLine(item, fabric, P) {
   const g = garment(item.garment);
+  if (item.fabricId === OWN) {
+    const mk = num((P.making[item.tier] || {})[g.key]);
+    const fee0 = num(P.convenience[g.key]) || 0;
+    const q = Math.max(1, parseInt(item.qty || 1, 10));
+    if (mk == null) return { ok: false, missing: 'stitching charge', qty: q, fee: fee0, own: true };
+    return { ok: true, own: true, perM: 0, metres: 0, cloth: 0, making: mk, fee: fee0, qty: q, base: Math.round(mk) };
+  }
   const metres = num(P.consumption[g.key]);
   const making = num((P.making[item.tier] || {})[g.key]);
   const perM = fabric ? landedPerMetre(fabric, P) : null;

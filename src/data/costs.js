@@ -36,17 +36,18 @@ export function orderCost(o, s, client) {
   const lines = (o.items || []).map(i => {
     const g = garment(i.garment);
     const qty = +i.qty || 1;
-    const f = i.fabricId ? s.fabrics.find(x => x.id === i.fabricId) : null;
+    const own = i.fabricId === 'own';
+    const f = i.fabricId && !own ? s.fabrics.find(x => x.id === i.fabricId) : null;
     const e = entered[i.id] || {};
     const libRate = f && f.cost ? num(f.cost.rate) : null;
     const rate = num(e.rate) != null ? num(e.rate) : libRate;
     const metres = num(e.metres) != null ? num(e.metres) : num((P.consumption || {})[i.garment]);
     const dealer = e.dealer || (f && f.cost ? f.cost.vendor : '') || '';
-    const cloth = rate != null && metres != null ? Math.round(rate * metres * qty) : null;
+    const cloth = own ? 0 : rate != null && metres != null ? Math.round(rate * metres * qty) : null;
     const stRate = stitchRate(rules, city, i.tier, i.garment);
     const stitch = stRate != null ? stRate * qty : null;
     return { item: i, label: `${qty > 1 ? qty + ' × ' : ''}${g.label || i.garment}`, f, dealer, rate, metres, cloth,
-      clothFrom: num(e.rate) != null ? 'entered' : libRate != null ? 'library' : 'missing', stRate, stitch, qty };
+      clothFrom: own ? 'client' : num(e.rate) != null ? 'entered' : libRate != null ? 'library' : 'missing', stRate, stitch, qty };
   });
   const sum = (xs, key) => xs.reduce((t, x) => t + (x[key] || 0), 0);
   const autoCloth = lines.every(l => l.cloth != null) ? sum(lines, 'cloth') : null;
