@@ -3,7 +3,7 @@ import { useApp, Icon, Empty, Sheet, Field, Chips, Opt } from './kit.jsx';
 import * as S from '../data/store.js';
 import { useStore } from '../data/store.js';
 import { can, PAY_METHODS, stageLabel } from '../data/catalog.js';
-import { GARMENTS, garment, tierLabel, priceLine, priceQuote, character, OWN, OWN_LABEL, applyAdjust } from '../data/pricing.js';
+import { GARMENTS, garment, tierLabel, priceLine, priceQuote, character, OWN, OWN_LABEL, CUSTOM, customCloth, applyAdjust } from '../data/pricing.js';
 import { today, addDays, inr, uid, fmtDate } from '../data/util.js';
 
 // The quote being built survives switching tabs.
@@ -44,7 +44,7 @@ export function Quote() {
   const copyText = () => {
     const lines = priced.lines.filter(l => l.ok).map(l => {
       const f = l.fabric;
-      const cloth = l.own ? 'stitching only, your own fabric' : `${f.house}, ${[(f.colour || '').toLowerCase(), f.composition].filter(Boolean).join(' ')}${f.weave ? ', ' + f.weave.toLowerCase() : ''}`;
+      const cloth = l.custom ? customCloth(l.item.custom || {}) : l.own ? 'stitching only, your own fabric' : `${f.house}, ${[(f.colour || '').toLowerCase(), f.composition].filter(Boolean).join(' ')}${f.weave ? ', ' + f.weave.toLowerCase() : ''}`;
       return `${garment(l.item.garment).label}${l.qty > 1 ? ` × ${l.qty}` : ''}, ${tierLabel(l.item.tier).toLowerCase()} — ${cloth}: ${inr(l.lineTotal)}`;
     });
     const adj = priced.adjusted ? `Subtotal ${inr(priced.listSubtotal)}\n${priced.adjustLabel}${priced.adjustNote ? ` (${priced.adjustNote})` : ''}: −${inr(priced.discount)}\n` : '';
@@ -113,9 +113,10 @@ function QuoteLine({ l, owner, onQty, onRemove, onEdit }) {
         {f && <div className="small" style={{ marginTop: 2 }}><span className="swatch" style={{ background: swatchColour(f.colour) }} />{f.house} · {f.mill !== '—' ? `${f.mill} · ` : ''}{f.design}</div>}
         {f && <div className="item-sub">{character(f)}</div>}
         {l.own && <div className="small" style={{ marginTop: 2 }}>{OWN_LABEL} · stitching only</div>}
+        {l.item.fabricId === CUSTOM && <div className="small" style={{ marginTop: 2 }}>Custom: {customCloth(l.item.custom || {}) || 'cloth not named'}</div>}
       </div>
       <div className="price">{l.ok ? inr(l.lineTotal) : '—'}</div>
-      {l.ok && <div className="small muted num" style={{ gridColumn: '1 / -1' }}>Stitching {inr(l.stitching)}</div>}
+      {l.ok && !l.custom && <div className="small muted num" style={{ gridColumn: '1 / -1' }}>Stitching {inr(l.stitching)}</div>}
       {!l.ok && <div className="small" style={{ gridColumn: '1 / -1', color: 'var(--late)' }}>Price not set — {l.missing} missing</div>}
       <div className="row wrap" style={{ gridColumn: '1 / -1', gap: 6, marginTop: 4 }}>
         <div className="row" style={{ gap: 0, border: '1px solid var(--rule)', borderRadius: 2 }}>
@@ -148,6 +149,7 @@ function OwnerSummary({ priced }) {
       <div className="eyebrow">Only you see this</div>
       <dl className="kv num" style={{ marginTop: 8 }}>
         <dt>Stitching</dt><dd>{inr(stitch)}</dd>
+        {priced.lines.some(l => l.custom && l.ok) && <><dt>Custom-priced</dt><dd>{inr(priced.lines.filter(l => l.custom && l.ok).reduce((t, l) => t + l.base * l.qty, 0))}</dd></>}
         <dt>Cloth ex-mill</dt><dd>{inr(exMill)}</dd>
         <dt>Cloth in the price</dt><dd>{inr(priced.clothCost)}</dd>
         <dt>GST</dt><dd>{inr(priced.gst)}</dd>
@@ -168,7 +170,11 @@ export function ClothPicker({ onPick, initial }) {
   const [tier, setTier] = useState(initial ? initial.tier : garment('twoPiece').def);
   const [term, setTerm] = useState('');
   const [fid, setFid] = useState(initial ? initial.fabricId : '');
-  const [whose, setWhose] = useState(initial && initial.fabricId === OWN ? 'own' : 'ours');
+  const [whose, setWhose] = useState(initial && initial.fabricId === OWN ? 'own' : initial && initial.fabricId === CUSTOM ? 'custom' : 'ours');
+  const [cu, setCu] = useState(() => ({ name: '', mill: '', details: '', price: '', ...((initial && initial.custom) || {}) }));
+  const upCu = (k, v) => setCu(x => ({ ...x, [k]: v }));
+  const isCustom = whose === 'custom';
+  const customOk = cu.name.trim() && +cu.price > 0;
   const gd = garment(g);
   const changeG = k => { setG(k); setTier(garment(k).def); if (whose === 'ours') setFid(''); };
   const own = whose === 'own';
@@ -180,13 +186,26 @@ export function ClothPicker({ onPick, initial }) {
   const making = (s.pricing.making[tier] || {})[g];
   return (
     <Sheet eyebrow="Add to the quote" title="Garment and cloth"
-      foot={<><button className="btn ghost" onClick={app.close}>Cancel</button><button className="btn primary" disabled={own ? !ownPrice.ok : !fid} onClick={() => { onPick(own ? { garment: g, tier, fabricId: OWN, cloth: OWN_LABEL } : { garment: g, tier, fabricId: fid, cloth: '' }); app.close(); }}>{initial ? 'Update' : 'Add'}</button></>}>
+      foot={<><button className="btn ghost" onClick={app.close}>Cancel</button><button className="btn primary" disabled={isCustom ? !customOk : own ? !ownPrice.ok : !fid} onClick={() => {
+          const c = { name: cu.name.trim(), mill: cu.mill.trim(), details: cu.details.trim(), price: Math.round(+cu.price) };
+          onPick(isCustom ? { garment: g, tier, fabricId: CUSTOM, cloth: customCloth(c), custom: c } : own ? { garment: g, tier, fabricId: OWN, cloth: OWN_LABEL, custom: null } : { garment: g, tier, fabricId: fid, cloth: '', custom: null });
+          app.close();
+        }}>{initial ? 'Update' : 'Add'}</button></>}>
       <div className="form">
         <Field label="Garment"><Chips wrap value={g} onChange={changeG} options={GARMENTS.map(x => ({ key: x.key, label: x.label }))} /></Field>
         <Field label="Construction"><Chips wrap value={tier} onChange={setTier} options={gd.tiers.map(k => ({ key: k, label: tierLabel(k) }))} /></Field>
-        <Field label="Cloth"><Chips value={whose} onChange={w => { setWhose(w); setFid(w === 'own' ? OWN : ''); }} options={[{ key: 'ours', label: 'From our library' }, { key: 'own', label: "Client's own fabric" }]} /></Field>
-        <div className="small muted num">Stitching for this: {making != null ? inr(making) : 'not set yet'}</div>
-        {own ? (
+        <Field label="Cloth"><Chips wrap value={whose} onChange={w => { setWhose(w); setFid(w === 'own' ? OWN : w === 'custom' ? CUSTOM : ''); }} options={[{ key: 'ours', label: 'From our library' }, { key: 'own', label: "Client's own fabric" }, { key: 'custom', label: 'Custom order' }]} /></Field>
+        {!isCustom && <div className="small muted num">Stitching for this: {making != null ? inr(making) : 'not set yet'}</div>}
+        {isCustom ? (
+          <section className="stack-s">
+            <p className="small muted" style={{ margin: 0 }}>For cloth that isn't in the library, or a price agreed with the client. Type the cloth and the price for one piece.</p>
+            <Field label="Cloth name"><input id="cu-name" value={cu.name} onChange={e => upCu('name', e.target.value)} placeholder="e.g. Navy Super 130s twill" /></Field>
+            <Field label="Mill or dealer"><input id="cu-mill" value={cu.mill} onChange={e => upCu('mill', e.target.value)} placeholder="e.g. Reda, KBS" /></Field>
+            <Field label="Other details"><input id="cu-details" value={cu.details} onChange={e => upCu('details', e.target.value)} placeholder="Colour, composition, weight, lining…" /></Field>
+            <Field label="Price per piece (₹)" hint="Before GST, with stitching and home service in it"><input id="cu-price" inputMode="numeric" value={cu.price} onChange={e => upCu('price', e.target.value.replace(/[^\d]/g, ''))} /></Field>
+            {+cu.price > 0 && <div className="small num">With GST: {inr(Math.round(+cu.price * (1 + (s.pricing.gstOnPrice ?? 5) / 100)))} a piece</div>}
+          </section>
+        ) : own ? (
           <section className="card" style={{ padding: 14 }}>
             <div className="item-title">Stitching only — {gd.label}, {tierLabel(tier).toLowerCase()}</div>
             <div className="small" style={{ marginTop: 4 }}>The client gives the cloth; we charge for the making and home service.</div>
@@ -323,7 +342,7 @@ export function OrderSheet({ clientId, items, total, adjust, onDone }) {
         <div className="eyebrow">Specifications for the workroom</div>
         {items.map(i => {
           const f = s.fabrics.find(x => x.id === i.fabricId);
-          return <Field key={i.id} label={`${garment(i.garment).label} — ${f ? f.house : i.fabricId === OWN ? OWN_LABEL : ''}`}><textarea id={`os-sp-${i.id}`} value={specs[i.id]} onChange={e => setSpecs(x => ({ ...x, [i.id]: e.target.value }))} placeholder="Anything beyond the measurement form" style={{ minHeight: 64 }} /></Field>;
+          return <Field key={i.id} label={`${garment(i.garment).label} — ${f ? f.house : i.cloth || ''}`}><textarea id={`os-sp-${i.id}`} value={specs[i.id]} onChange={e => setSpecs(x => ({ ...x, [i.id]: e.target.value }))} placeholder="Anything beyond the measurement form" style={{ minHeight: 64 }} /></Field>;
         })}
         <div className="eyebrow">Advance — 50%</div>
         <div className="stack-s">

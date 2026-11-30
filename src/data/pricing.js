@@ -53,8 +53,18 @@ export function landedPerMetre(fabric, P) {
 // Cloth the client brings: we only stitch, so the line is the stitching charge.
 export const OWN = 'own';
 export const OWN_LABEL = "Client's own fabric";
+// A custom order: cloth that isn't in the library, typed in, at a price set by
+// hand for each piece (before GST, home service included).
+export const CUSTOM = 'custom';
+export function customCloth(c) { return [c.name, c.mill, c.details].map(x => (x || '').trim()).filter(Boolean).join(' · '); }
 export function priceLine(item, fabric, P) {
   const g = garment(item.garment);
+  if (item.fabricId === CUSTOM) {
+    const price = num((item.custom || {}).price);
+    const q = Math.max(1, parseInt(item.qty || 1, 10));
+    if (!(price > 0)) return { ok: false, missing: 'custom price', qty: q, fee: 0, custom: true };
+    return { ok: true, custom: true, perM: 0, metres: 0, cloth: 0, making: 0, fee: 0, qty: q, base: Math.round(price) };
+  }
   if (item.fabricId === OWN) {
     const mk = num((P.making[item.tier] || {})[g.key]);
     const fee0 = num(P.convenience[g.key]) || 0;
