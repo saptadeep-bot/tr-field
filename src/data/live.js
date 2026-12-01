@@ -118,6 +118,7 @@ export async function loadAll(me) {
   return {
     version: 1,
     live: true,
+    setupMissing: owner ? await setupCheck() : [],
     me: me.id,
     users: profiles.map(p => fromRow('profiles', p)),
     clients: clients.map(c => ({ phone: '', email: '', address: '', source: '', sourceDetail: '', occasion: '', eventDate: '', budget: '', assignedTo: '', stageSince: '', lostReason: '', telecrmId: '', notes: '', createdAt: '', ...fromRow('clients', c) })),
@@ -141,16 +142,47 @@ export async function loadAll(me) {
   };
 }
 
+// Which of the database setup files haven't been run yet (owner only).
+let setupDone = false;
+export async function setupCheck() {
+  if (setupDone) return [];
+  const probes = [
+    ['3-costs-and-profit.sql', 'costs on orders and the cost rules', () => sb.from('order_costs').select('detail').limit(1)],
+    ['3-costs-and-profit.sql', '', () => sb.from('cost_settings').select('rules').limit(1)],
+    ['4-notifications.sql', 'phone notifications', () => sb.from('notifications').select('id').limit(1)],
+    ['5-notification-check.sql', 'who has notifications on', () => sb.rpc('team_push_status')],
+    ['7-discounts.sql', 'discounts on quotes and orders', () => sb.from('orders').select('discount').limit(1)],
+    ['7-discounts.sql', '', () => sb.from('quotes').select('adjust').limit(1)]
+  ];
+  const res = await Promise.all(probes.map(([, , q]) => q().then(r => !r.error || !/(does not exist|schema cache|Could not find)/i.test(r.error.message || ''), () => true)));
+  const out = [];
+  probes.forEach(([file, what], i) => { if (!res[i] && !out.some(x => x.file === file)) out.push({ file, what: what || probes.find(p => p[0] === file)[1] }); });
+  if (!out.length) setupDone = true;
+  return out;
+}
+
 // ---------- writes ----------
 function check({ error }) { if (error) throw error; }
+// Columns added by later setup steps. If the step hasn't been run yet, the
+// row is saved without them rather than not at all.
+const OPTIONAL = { orders: ['discount'], quotes: ['adjust'] };
+const missingColumn = e => e && (e.code === 'PGRST204' || e.code === '42703' || /column .* (does not exist|of .* in the schema cache)/i.test(e.message || ''));
+async function write(table, row, run) {
+  let res = await run(row);
+  if (res.error && missingColumn(res.error) && (OPTIONAL[table] || []).some(k => k in row)) {
+    const slim = { ...row }; (OPTIONAL[table] || []).forEach(k => delete slim[k]);
+    res = await run(slim);
+  }
+  check(res);
+}
 export const db = {
-  insert: async (table, obj) => check(await sb.from(table).insert(toRow(table, obj))),
+  insert: async (table, obj) => write(table, toRow(table, obj), r => sb.from(table).insert(r)),
   update: async (table, id, patch) => {
     const row = toRow(table, patch);
-    if (Object.keys(row).length) check(await sb.from(table).update(row).eq('id', id));
+    if (Object.keys(row).length) await write(table, row, r => sb.from(table).update(r).eq('id', id));
   },
   remove: async (table, id) => check(await sb.from(table).delete().eq('id', id)),
-  upsert: async (table, obj) => check(await sb.from(table).upsert(toRow(table, obj))),
+  upsert: async (table, obj) => write(table, toRow(table, obj), r => sb.from(table).upsert(r)),
   orderCosts: async (orderId, c) => {
     const n = v => (v === '' || v == null ? null : +v);
     check(await sb.from('order_costs').upsert({ order_id: orderId, fabric: n(c.fabric), stitching: n(c.stitching), logistics: n(c.travel), delivery: +c.other || 0, detail: { lines: c.lines || {} } }));

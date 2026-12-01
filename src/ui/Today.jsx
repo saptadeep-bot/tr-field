@@ -3,7 +3,7 @@ import { useApp, Icon, Empty } from './kit.jsx';
 import { OutcomeSheet, AssignSheet, BookSheet } from './forms.jsx';
 import * as S from '../data/store.js';
 import { useStore } from '../data/store.js';
-import { can, apptLabel, CITIES, orderStatusLabel } from '../data/catalog.js';
+import { can, apptLabel, CITIES, orderStatusLabel, market } from '../data/catalog.js';
 import { Chips } from './kit.jsx';
 import { orderCost } from '../data/costs.js';
 import { NotifyCard } from './Notify.jsx';
@@ -255,12 +255,13 @@ function OwnerToday() {
   const me = S.me(s);
   const t = today();
   const [city, setCity] = React.useState('All');
-  const inCity = c => city === 'All' || (c && c.city === city);
+  const inCity = c => city === 'All' || (c && market(c.city) === city);
   const appts = s.appointments.filter(a => a.status === 'scheduled' && inCity(S.clientById(a.clientId, s)));
   const todays = appts.filter(a => a.date === t).sort((a, b) => (a.time < b.time ? -1 : 1));
   const week = appts.filter(a => a.date > t && a.date <= addDays(t, 7)).sort((a, b) => (a.date + a.time < b.date + b.time ? -1 : 1));
   const open = s.orders
-    .filter(o => o.status !== 'delivered' && !DONE.includes((S.clientById(o.clientId, s) || {}).stage) && inCity(S.clientById(o.clientId, s)))
+    // Every order not yet delivered, whatever stage the client is marked at.
+    .filter(o => o.status !== 'delivered' && inCity(S.clientById(o.clientId, s)))
     .sort((a, b) => (a.createdAt === b.createdAt ? (a.number < b.number ? 1 : -1) : a.createdAt < b.createdAt ? 1 : -1));
   const all = S.followUps(me, s).filter(f => !DONE.includes((S.clientById(f.clientId, s) || {}).stage) && inCity(S.clientById(f.clientId, s)));
   const parked = all.filter(f => f.kind === 'rebook').sort((a, b) => (a.due < b.due ? -1 : 1));
@@ -269,7 +270,7 @@ function OwnerToday() {
   const inbox = s.clients.filter(c => c.source === 'telecrm' && !c.assignedTo && !DONE.includes(c.stage));
   const hour = new Date().getHours();
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-  const counts = Object.fromEntries(CITIES.map(c => [c, s.appointments.filter(a => a.status === 'scheduled' && a.date >= t && a.date <= addDays(t, 7) && (S.clientById(a.clientId, s) || {}).city === c).length]));
+  const counts = Object.fromEntries(CITIES.map(c => [c, s.appointments.filter(a => a.status === 'scheduled' && a.date >= t && a.date <= addDays(t, 7) && market((S.clientById(a.clientId, s) || {}).city) === c).length]));
 
   return (
     <div className="stack">
@@ -278,6 +279,14 @@ function OwnerToday() {
         <h1 className="h1" style={{ marginTop: 4 }}>{greet}, {me.name.split(' ')[0]}.</h1>
       </header>
 
+      {(s.setupMissing || []).length > 0 && (
+        <section className="card" style={{ borderColor: 'var(--late)' }}>
+          <div className="eyebrow" style={{ color: 'var(--late)' }}>Database setup not finished</div>
+          <p className="small" style={{ margin: '6px 0 0' }}>These steps haven't been run in Supabase yet, so some things can't save. Paste each file into Supabase → SQL Editor → New query → Run:</p>
+          <ul className="small" style={{ margin: '6px 0 0', paddingLeft: 18 }}>{s.setupMissing.map(m => <li key={m.file}><b>{m.file}</b> — {m.what}</li>)}</ul>
+          <p className="tiny muted" style={{ margin: '6px 0 0' }}>This note goes away by itself once they're done (reopen the app).</p>
+        </section>
+      )}
       {s.live && <NotifyCard />}
       <Sales orders={s.orders} />
 

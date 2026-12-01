@@ -56,6 +56,17 @@ export const SOURCES = [
 export function sourceLabel(k) { return (SOURCES.find(s => s.key === k) || {}).label || k; }
 
 export const CITIES = ['Delhi', 'Bangalore', 'Mumbai'];
+// Which market a client's city belongs to, so the city tabs also catch
+// Gurgaon or Noida under Delhi, Bengaluru under Bangalore, and so on.
+const AREAS = {
+  Delhi: ['delhi', 'new delhi', 'ncr', 'gurgaon', 'gurugram', 'noida', 'greater noida', 'faridabad', 'ghaziabad', 'dwarka'],
+  Bangalore: ['bangalore', 'bengaluru', 'blr', 'whitefield'],
+  Mumbai: ['mumbai', 'bombay', 'navi mumbai', 'thane', 'bandra', 'powai']
+};
+export function market(city) {
+  const c = String(city || '').trim().toLowerCase();
+  return Object.keys(AREAS).find(k => AREAS[k].some(a => c === a || c.startsWith(a + ' ') || c.includes(a))) || '';
+}
 
 export const APPT_TYPES = [
   { key: 'consult', label: 'Consultation' },

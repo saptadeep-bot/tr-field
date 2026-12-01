@@ -72,7 +72,14 @@ export function App() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // A change that didn't reach the database: say so, and show the saved copy again.
   useEffect(() => {
-    const h = () => app.toast("That didn't save — check your signal and try again");
+    const h = e => {
+      const err = (e && e.detail) || {};
+      const msg = String(err.message || err);
+      if (typeof navigator !== 'undefined' && navigator.onLine === false || /Failed to fetch|NetworkError|Load failed/i.test(msg)) app.toast("No internet — that didn't save. Try again when you have signal");
+      else if (err.code === 'PGRST204' || err.code === '42703' || /does not exist|schema cache/i.test(msg)) app.toast("Couldn't save: the database is missing a setup step. See the red note on Today");
+      else if (err.code === '42501' || /row-level security|permission/i.test(msg)) app.toast("Couldn't save: you don't have permission for that");
+      else app.toast(`Couldn't save: ${msg.slice(0, 120)}`);
+    };
     window.addEventListener('tr-save-error', h);
     return () => window.removeEventListener('tr-save-error', h);
   }, [app]);
