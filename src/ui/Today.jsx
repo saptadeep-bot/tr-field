@@ -255,13 +255,17 @@ function OwnerToday() {
   const me = S.me(s);
   const t = today();
   const [city, setCity] = React.useState('All');
-  const inCity = c => city === 'All' || (c && market(c.city) === city);
+  // A client's market: from his city; if that's blank or unrecognised, from
+  // the city of the rep he's assigned to.
+  const userCity = id => (s.users.find(u => u.id === id) || {}).city || '';
+  const marketOf = c => (c ? market(c.city) || market(userCity(c.assignedTo)) : '');
+  const inCity = (c, o) => city === 'All' || marketOf(c) === city || (!marketOf(c) && o && market(userCity(o.by)) === city);
   const appts = s.appointments.filter(a => a.status === 'scheduled' && inCity(S.clientById(a.clientId, s)));
   const todays = appts.filter(a => a.date === t).sort((a, b) => (a.time < b.time ? -1 : 1));
   const week = appts.filter(a => a.date > t && a.date <= addDays(t, 7)).sort((a, b) => (a.date + a.time < b.date + b.time ? -1 : 1));
   const open = s.orders
     // Every order not yet delivered, whatever stage the client is marked at.
-    .filter(o => o.status !== 'delivered' && inCity(S.clientById(o.clientId, s)))
+    .filter(o => o.status !== 'delivered' && inCity(S.clientById(o.clientId, s), o))
     .sort((a, b) => (a.createdAt === b.createdAt ? (a.number < b.number ? 1 : -1) : a.createdAt < b.createdAt ? 1 : -1));
   const all = S.followUps(me, s).filter(f => !DONE.includes((S.clientById(f.clientId, s) || {}).stage) && inCity(S.clientById(f.clientId, s)));
   const parked = all.filter(f => f.kind === 'rebook').sort((a, b) => (a.due < b.due ? -1 : 1));
@@ -270,7 +274,7 @@ function OwnerToday() {
   const inbox = s.clients.filter(c => c.source === 'telecrm' && !c.assignedTo && !DONE.includes(c.stage));
   const hour = new Date().getHours();
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-  const counts = Object.fromEntries(CITIES.map(c => [c, s.appointments.filter(a => a.status === 'scheduled' && a.date >= t && a.date <= addDays(t, 7) && market((S.clientById(a.clientId, s) || {}).city) === c).length]));
+  const counts = Object.fromEntries(CITIES.map(c => [c, s.appointments.filter(a => a.status === 'scheduled' && a.date >= t && a.date <= addDays(t, 7) && marketOf(S.clientById(a.clientId, s)) === c).length]));
 
   return (
     <div className="stack">
@@ -341,7 +345,7 @@ function OwnerToday() {
             <button className="item" key={o.id} onClick={() => app.push({ view: 'order', id: o.id })}>
               <div className="item-main">
                 <div className="item-title">{c ? c.name : '—'}</div>
-                <div className="item-sub"><span className="pill gold">{orderStatusLabel(o.status)}</span> {o.number} · {c ? c.city : ''} · ordered {fmtDate(o.createdAt)}</div>
+                <div className="item-sub"><span className="pill gold">{orderStatusLabel(o.status)}</span> {o.number} · {c && c.city ? c.city : <span style={{ color: 'var(--late)' }}>city not set</span>} · ordered {fmtDate(o.createdAt)}</div>
               </div>
               <div className="item-end num">{inr(o.total)}<div className="tiny" style={{ color: paid >= (o.total || 0) ? 'var(--ok)' : 'var(--muted)' }}>{paid >= (o.total || 0) ? 'Paid' : `${inr((o.total || 0) - paid)} due`}</div></div>
             </button>
