@@ -319,19 +319,30 @@ export function OrderSheet({ clientId, items, total, adjust, onDone }) {
   const c = S.clientById(clientId, s);
   const [dates, setDates] = useState({ trial1: addDays(today(), 21), trial2: addDays(today(), 35), delivery: addDays(today(), 45) });
   const [specs, setSpecs] = useState(() => Object.fromEntries(items.map(i => [i.id, ''])));
-  const [adv, setAdv] = useState(String(Math.round(total * 0.5)));
+  // The final order value is agreed with the client, so it's typed in here,
+  // never filled from the quote. The quote's total is shown for reference.
+  const [final, setFinal] = useState('');
+  const [advTouched, setAdvTouched] = useState(false);
+  const [adv, setAdv] = useState('');
   const [method, setMethod] = useState('UPI');
   const [paidNow, setPaidNow] = useState(true);
+  const value = +final || 0;
+  const advance = advTouched ? adv : value ? String(Math.round(value * 0.5)) : '';
   const confirm = () => {
-    const id = S.createOrder({ clientId, by: me.id, dates, adjust, items: items.map(i => ({ ...i, specs: specs[i.id] || '' })), advance: paidNow ? { amount: +adv, method } : null });
+    const agreed = { kind: 'final', value, note: (adjust && adjust.note) || (Math.abs(value - total) > 1 ? 'Agreed with the client' : '') };
+    const id = S.createOrder({ clientId, by: me.id, dates, adjust: Math.abs(value - total) > 1 ? agreed : adjust, items: items.map(i => ({ ...i, specs: specs[i.id] || '' })), advance: paidNow && +advance > 0 ? { amount: +advance, method } : null });
     app.close(); onDone && onDone();
     app.go('clients'); app.push({ view: 'order', id });
     app.toast('Order confirmed');
   };
   return (
     <Sheet eyebrow={c.name} title="Confirm the order"
-      foot={<><button className="btn ghost" onClick={app.close}>Back</button><button className="btn primary" onClick={confirm}>Confirm {inr(total)}</button></>}>
+      foot={<><button className="btn ghost" onClick={app.close}>Back</button><button className="btn primary" disabled={!(value > 0)} onClick={confirm}>{value > 0 ? `Confirm ${inr(value)}` : 'Enter the order value'}</button></>}>
       <div className="form">
+        <Field label="Final order value (₹)" hint={`What the client pays, GST included. Quoted: ${inr(total)}`}>
+          <input id="os-final" inputMode="numeric" value={final} onChange={e => setFinal(e.target.value.replace(/[^\d]/g, ''))} placeholder="Type the agreed amount" />
+        </Field>
+        {value > 0 && Math.abs(value - total) > 1 && <p className="tiny muted" style={{ margin: 0 }}>{value < total ? `${inr(total - value)} below the quote` : `${inr(value - total)} above the quote`} — recorded on the order with the quoted price.</p>}
         <div className="eyebrow">Fittings and delivery</div>
         <div className="grid3">
           <Field label="Trial 1"><input id="os-t1" type="date" value={dates.trial1} onChange={e => setDates(d => ({ ...d, trial1: e.target.value }))} /></Field>
@@ -350,7 +361,7 @@ export function OrderSheet({ clientId, items, total, adjust, onDone }) {
           <Opt on={!paidNow} onClick={() => setPaidNow(false)} title="Not yet" sub="A follow-up to collect it is added." />
         </div>
         {paidNow && <>
-          <Field label="Amount (₹)"><input id="os-adv" inputMode="numeric" value={adv} onChange={e => setAdv(e.target.value.replace(/[^\d]/g, ''))} /></Field>
+          <Field label="Amount (₹)"><input id="os-adv" inputMode="numeric" value={advance} onChange={e => { setAdvTouched(true); setAdv(e.target.value.replace(/[^\d]/g, '')); }} /></Field>
           <Field label="Method"><Chips wrap value={method} onChange={setMethod} options={PAY_METHODS} /></Field>
         </>}
       </div>

@@ -9,7 +9,7 @@
 // Other:     anything else, typed on the order.
 // Any of cloth, stitching or travel can be set by hand on an order instead.
 // Profit is on the order value without GST.
-import { GARMENTS, garment } from './pricing.js';
+import { GARMENTS, garment, TIERS } from './pricing.js';
 import { CITIES } from './catalog.js';
 
 export const DEFAULT_DEALERS = ['Echelon', 'M/S Enterprises', 'KBS', 'Valenzo'];
@@ -43,14 +43,19 @@ export function orderCost(o, s, client) {
     const rate = num(e.rate) != null ? num(e.rate) : libRate;
     const metres = num(e.metres) != null ? num(e.metres) : num((P.consumption || {})[i.garment]);
     const dealer = e.dealer || (f && f.cost ? f.cost.vendor : '') || '';
-    const cloth = own ? 0 : rate != null && metres != null ? Math.round(rate * metres * qty) : null;
+    // Fabric is entered by hand: either the total on the order, or a dealer
+    // rate typed for this line. The library's rate is only a suggestion.
+    const typed = num(e.rate) != null;
+    const cloth = own ? 0 : typed && metres != null ? Math.round(rate * metres * qty) : null;
+    const estimate = !own && rate != null && metres != null ? Math.round(rate * metres * qty) : null;
     const stRate = stitchRate(rules, city, i.tier, i.garment);
     const stitch = stRate != null ? stRate * qty : null;
-    return { item: i, label: `${qty > 1 ? qty + ' × ' : ''}${g.label || i.garment}`, f, dealer, rate, metres, cloth,
+    return { estimate, item: i, label: `${qty > 1 ? qty + ' × ' : ''}${g.label || i.garment}`, f, dealer, rate, metres, cloth,
       clothFrom: own ? 'client' : num(e.rate) != null ? 'entered' : libRate != null ? 'library' : 'missing', stRate, stitch, qty };
   });
   const sum = (xs, key) => xs.reduce((t, x) => t + (x[key] || 0), 0);
   const autoCloth = lines.every(l => l.cloth != null) ? sum(lines, 'cloth') : null;
+  const clothEstimate = lines.every(l => l.cloth != null || l.estimate != null) ? lines.reduce((t, l) => t + (l.cloth != null ? l.cloth : l.estimate), 0) : null;
   const autoStitch = lines.every(l => l.stitch != null) ? sum(lines, 'stitch') : null;
   const autoTravel = num(rules.travel[city]);
   const cloth = num(k.fabric) != null ? num(k.fabric) : autoCloth;
@@ -66,7 +71,7 @@ export function orderCost(o, s, client) {
   const gst = total - net;
   const cost = (cloth || 0) + (stitching || 0) + (travel || 0) + other;
   const profit = net - cost;
-  return { lines, city, cloth, stitching, travel, other, cost, total, net, gst, gstPct, profit,
+  return { clothEstimate, lines, city, cloth, stitching, travel, other, cost, total, net, gst, gstPct, profit,
     margin: net ? profit / net : 0, complete: missing.length === 0, missing,
     by: { cloth: num(k.fabric) != null ? 'hand' : 'rules', stitching: num(k.stitching) != null ? 'hand' : 'rules', travel: num(k.travel) != null ? 'hand' : 'rules' } };
 }
@@ -88,22 +93,23 @@ export function profitRows(s, from, to) {
 export async function exportProfit(s, from, to, label) {
   const XLSX = await import('xlsx');
   const rows = profitRows(s, from, to);
-  const head = ['Month', 'Order date', 'Order', 'Client', 'City', 'Stage', 'Garments', 'Order value (incl. GST)', 'GST', 'Value before GST',
-    'Cloth', 'Stitching', 'Travel', 'Other', 'Total cost', 'Profit', 'Margin %', 'Received so far', 'Costs complete', 'Missing'];
+  const head = ['Month', 'Order date', 'Order', 'Client', 'Phone', 'Address', 'City', 'Stage', 'Order details', 'Order value (incl. GST)', 'GST', 'Value before GST',
+    'Fabric cost', 'Stitching cost', 'Travel cost', 'Other cost', 'Total cost', 'Profit', 'Margin %', 'Received so far', 'Costs complete', 'Missing'];
+  const detail = l => [l.label, TIERS[l.item.tier] || '', l.item.cloth || (l.f ? [l.f.house, l.f.mill, l.f.design].filter(Boolean).join(' ') : '')].filter(Boolean).join(', ');
   const body = rows.map(({ o, c, k }) => [
-    o.createdAt.slice(0, 7), o.createdAt, o.number, c.name || '', c.city || '', o.status,
-    k.lines.map(l => l.label).join(', '), k.total, k.gst, k.net, k.cloth ?? '', k.stitching ?? '', k.travel ?? '', k.other,
+    o.createdAt.slice(0, 7), o.createdAt, o.number, c.name || '', c.phone || '', (c.address || '').replace(/\n/g, ', '), c.city || '', o.status,
+    k.lines.map(detail).join(' | ') + (o.discount && o.discount.amount ? ` | ${o.discount.label} −${o.discount.amount}` : ''), k.total, k.gst, k.net, k.cloth ?? '', k.stitching ?? '', k.travel ?? '', k.other,
     k.cost, k.complete ? k.profit : '', k.complete && k.net ? Math.round(k.margin * 1000) / 10 : '', (o.payments || []).reduce((t, p) => t + (+p.amount || 0), 0),
     k.complete ? 'Yes' : 'No', k.missing.join(', ')
   ]);
   const tot = (i, rs = body) => rs.reduce((t, r) => t + (+r[i] || 0), 0);
-  const totals = ['', '', '', `Total · ${body.length} orders`, '', '', '', tot(7), tot(8), tot(9), tot(10), tot(11), tot(12), tot(13), tot(14), '', '', tot(17), '', ''];
+  const totals = ['', '', '', `Total · ${body.length} orders`, '', '', '', '', '', tot(9), tot(10), tot(11), tot(12), tot(13), tot(14), tot(15), tot(16), '', '', tot(19), '', ''];
   // Profit only from orders whose costs are all in, so the figure is never flattering.
-  const full = body.filter(r => r[18] === 'Yes');
-  const profitRow = ['', '', '', `Profit · ${full.length} of ${body.length} orders with full costs`, '', '', '', tot(7, full), tot(8, full), tot(9, full), tot(10, full), tot(11, full), tot(12, full), tot(13, full), tot(14, full), tot(15, full),
-    tot(9, full) ? Math.round(tot(15, full) / tot(9, full) * 1000) / 10 : '', tot(17, full), '', ''];
+  const full = body.filter(r => r[20] === 'Yes');
+  const profitRow = ['', '', '', `Profit · ${full.length} of ${body.length} orders with full costs`, '', '', '', '', '', tot(9, full), tot(10, full), tot(11, full), tot(12, full), tot(13, full), tot(14, full), tot(15, full), tot(16, full), tot(17, full),
+    tot(11, full) ? Math.round(tot(17, full) / tot(11, full) * 1000) / 10 : '', tot(19, full), '', ''];
   const ws = XLSX.utils.aoa_to_sheet([head, ...body, [], totals, profitRow]);
-  ws['!cols'] = head.map((h, i) => ({ wch: [8, 11, 9, 22, 10, 10, 30][i] || Math.max(10, h.length + 2) }));
+  ws['!cols'] = head.map((h, i) => ({ wch: [8, 11, 9, 22, 15, 36, 10, 10, 50][i] || Math.max(10, h.length + 2) }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Orders');
   // A month-by-month summary when the export covers more than one month.

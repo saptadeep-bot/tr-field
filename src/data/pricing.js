@@ -105,7 +105,7 @@ export function applyAdjust(pq, adj) {
     total = sub + gst;
   }
   return { ...pq, listSubtotal: pq.subtotal, discount: pq.subtotal - sub, subtotal: sub, gst, total, adjusted: true,
-    adjustLabel: adj.kind === 'pct' ? `${v}% off` : adj.kind === 'final' ? 'Special price' : 'Discount', adjustNote: adj.note || '' };
+    adjustLabel: adj.kind === 'pct' ? `${v}% off` : adj.kind === 'final' ? (pq.subtotal - sub >= 0 ? 'Agreed price' : 'Agreed price (above quote)') : 'Discount', adjustNote: adj.note || '' };
 }
 
 // Price a whole quote. The convenience fee is charged once and folded into the

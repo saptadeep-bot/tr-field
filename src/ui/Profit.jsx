@@ -25,7 +25,7 @@ export function CostSection({ o }) {
       <div className="row between"><div className="eyebrow">Only you see this</div><button className="link" onClick={() => app.open(<CostSheet order={o} />)}>Edit costs</button></div>
       <dl className="kv num" style={{ marginTop: 8 }}>
         <dt>Value before GST</dt><dd>{inr(k.net)}</dd>
-        <dt>Cloth{tag('cloth')}</dt><dd>{show(k.cloth, 'Rate missing')}</dd>
+        <dt>Fabric{tag('cloth')}</dt><dd>{show(k.cloth, 'Not entered yet')}</dd>
         <dt>Stitching{tag('stitching')}</dt><dd>{show(k.stitching, `No ${k.city || 'city'} rate`)}</dd>
         <dt>Travel{tag('travel')}</dt><dd>{show(k.travel, `No ${k.city || 'city'} rate`)}</dd>
         {k.other > 0 && <><dt>Other</dt><dd>{inr(k.other)}</dd></>}
@@ -34,7 +34,7 @@ export function CostSection({ o }) {
         <dd style={{ fontWeight: 500 }}>{inr(k.profit)} · {pct(k.margin)}{!k.complete && <div className="tiny" style={{ color: 'var(--late)', fontWeight: 400 }}>Not final: {k.missing.join(', ')} missing</div>}</dd>
       </dl>
       <div className="tiny muted" style={{ marginTop: 8 }}>
-        {k.lines.map(l => `${l.label}: cloth ${l.clothFrom === 'client' ? "client's own" : l.cloth != null ? `${inr(l.cloth)} (${l.dealer || 'dealer?'} ${inr(l.rate)}/m × ${l.metres} m${l.qty > 1 ? ` × ${l.qty}` : ''})` : 'rate missing'}, stitching ${l.stitch != null ? inr(l.stitch) : '—'}`).join(' · ')}
+        {k.lines.map(l => `${l.label}: stitching ${l.stitch != null ? inr(l.stitch) : '—'}${l.clothFrom === 'client' ? ", client's own cloth" : l.cloth != null ? `, cloth ${inr(l.cloth)} (${l.dealer || 'dealer?'} ${inr(l.rate)}/m × ${l.metres} m)` : ''}`).join(' · ')}{k.cloth == null && k.clothEstimate ? ` · Library estimate for the fabric: ${inr(k.clothEstimate)}` : ''}
       </div>
     </section>
   );
@@ -62,12 +62,20 @@ function CostSheet({ order }) {
     <Sheet size="tall" eyebrow={`${order.number} · ${c ? c.city : ''}`} title="Costs"
       foot={<><button className="btn ghost" onClick={app.close}>Cancel</button><button className="btn primary" onClick={save}>Save · profit {inr(k.profit)}</button></>}>
       <div className="form">
-        <p className="small muted" style={{ margin: 0 }}>Cloth comes from the dealer's rate in the cloth library. For cloth that isn't listed, enter the dealer and rate here.</p>
+        <section className="card" style={{ padding: 12 }}>
+          <Field label="Fabric cost for this order (₹)" hint="What you paid for all the cloth on it">
+            <input id="cs-fabric" inputMode="numeric" value={over.fabric} onChange={e => setOver(x => ({ ...x, fabric: digits(e.target.value) }))} placeholder="Type the amount" autoFocus />
+          </Field>
+          {over.fabric === '' && k.clothEstimate != null && k.clothEstimate > 0 && <button type="button" className="link" style={{ marginTop: 6 }} onClick={() => setOver(x => ({ ...x, fabric: String(k.clothEstimate) }))}>Use the estimate from the rates, {inr(k.clothEstimate)}</button>}
+        </section>
+        <details>
+          <summary className="small" style={{ cursor: 'pointer' }}>Or work it out per garment from the dealer's rate</summary>
+          <div className="stack-s" style={{ marginTop: 8 }}>
         {k.lines.map(l => {
           const e = lines[l.item.id] || {};
           return (
             <div className="card" key={l.item.id} style={{ padding: 12 }}>
-              <div className="row between"><div className="item-title">{l.label}</div><div className="num small">{l.cloth != null ? inr(l.cloth) : <span style={{ color: 'var(--late)' }}>rate missing</span>}</div></div>
+              <div className="row between"><div className="item-title">{l.label}</div><div className="num small">{l.cloth != null ? inr(l.cloth) : l.estimate != null ? <span className="muted">est. {inr(l.estimate)}</span> : <span className="muted">—</span>}</div></div>
               <div className="tiny muted" style={{ margin: '2px 0 8px' }}>{l.f ? `${l.f.house} · ${l.f.design}${l.f.cost && l.f.cost.rate ? ` · library rate ${inr(l.f.cost.rate)}/m` : ''}` : l.item.cloth ? `Cloth: ${l.item.cloth}` : 'Cloth not in the library'}</div>
               <Field label="Dealer"><Chips wrap value={e.dealer || l.dealer || ''} onChange={v => upLine(l.item.id, 'dealer', v)} options={rules.dealers} /></Field>
               <div className="grid2" style={{ marginTop: 8 }}>
@@ -78,11 +86,12 @@ function CostSheet({ order }) {
             </div>
           );
         })}
+          </div>
+        </details>
         <section className="stack-s">
-          <div className="eyebrow">Set by hand for this order</div>
-          <p className="tiny muted" style={{ margin: 0 }}>Leave blank to use the rules. A figure here replaces the worked-out one.</p>
+          <div className="eyebrow">Stitching and travel</div>
+          <p className="tiny muted" style={{ margin: 0 }}>Filled in from {k.city || 'the city'}'s rates under Costs &amp; profit. Type a figure to replace it for this order.</p>
           <div className="grid2">
-            <Field label="Cloth total (₹)"><input id="cs-f" inputMode="numeric" value={over.fabric} placeholder={k.by.cloth === 'rules' && k.cloth != null ? String(k.cloth) : ''} onChange={e => setOver(x => ({ ...x, fabric: digits(e.target.value) }))} /></Field>
             <Field label="Stitching total (₹)"><input id="cs-s" inputMode="numeric" value={over.stitching} placeholder={k.by.stitching === 'rules' && k.stitching != null ? String(k.stitching) : ''} onChange={e => setOver(x => ({ ...x, stitching: digits(e.target.value) }))} /></Field>
             <Field label="Travel (₹)"><input id="cs-t" inputMode="numeric" value={over.travel} placeholder={k.by.travel === 'rules' && k.travel != null ? String(k.travel) : ''} onChange={e => setOver(x => ({ ...x, travel: digits(e.target.value) }))} /></Field>
             <Field label="Other costs (₹)"><input id="cs-o" inputMode="numeric" value={over.other} placeholder="0" onChange={e => setOver(x => ({ ...x, other: digits(e.target.value) }))} /></Field>
