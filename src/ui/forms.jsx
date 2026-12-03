@@ -18,7 +18,7 @@ export function NewClientSheet() {
   const [v, setV] = useState(() => readDraft('newClient') || { name: '', phone: '', email: '', city: me.city, address: '', source: 'whatsapp', sourceDetail: '', occasion: '', eventDate: '', budget: '', notes: '', assignedTo: me.role === 'rep' ? me.id : '', book: true, date: addDays(today(), 1), time: '11:00' });
   const up = (k, val) => setV(x => ({ ...x, [k]: val }));
   useDraft('newClient', '', v);
-  const ok = v.name.trim() && v.phone.trim();
+  const ok = v.name.trim() && v.phone.trim() && v.city; // the city decides which market and reps the client belongs to
   const submit = () => {
     if (!ok) return;
     const stage = v.book ? 'booked' : 'new';
@@ -35,7 +35,7 @@ export function NewClientSheet() {
         <Field label="Email"><input id="nc-email" type="email" inputMode="email" value={v.email} onChange={e => up('email', e.target.value)} autoComplete="off" /></Field>
         <div className="grid2">
           <Field label="Phone"><input id="nc-phone" inputMode="tel" value={v.phone} onChange={e => up('phone', e.target.value)} placeholder="+91" /></Field>
-          <Field label="City"><select id="nc-city" value={v.city} onChange={e => up('city', e.target.value)}>{CITIES.map(c => <option key={c}>{c}</option>)}</select></Field>
+          <Field label="City"><select id="nc-city" value={v.city} onChange={e => up('city', e.target.value)} style={!v.city ? { color: 'var(--late)' } : null}><option value="" disabled>Choose the city</option>{CITIES.map(c => <option key={c} value={c}>{c}</option>)}</select></Field>
         </div>
         <Field label="Where did he come from?">
           <Chips wrap value={v.source} onChange={x => up('source', x)} options={SOURCES.filter(x => !x.auto)} />
@@ -89,7 +89,7 @@ export function EditClientSheet({ clientId }) {
         <Field label="Name"><input id="ec-name" value={v.name} onChange={e => up('name', e.target.value)} autoComplete="off" /></Field>
         <div className="grid2">
           <Field label="Phone"><input id="ec-phone" inputMode="tel" value={v.phone} onChange={e => up('phone', e.target.value)} /></Field>
-          <Field label="City"><select id="ec-city" value={v.city} onChange={e => up('city', e.target.value)}>{[...new Set([...CITIES, v.city].filter(Boolean))].map(x => <option key={x}>{x}</option>)}</select></Field>
+          <Field label="City"><select id="ec-city" value={v.city} onChange={e => up('city', e.target.value)} style={!v.city ? { color: 'var(--late)' } : null}><option value="" disabled>City not set — choose</option>{[...new Set([...CITIES, v.city].filter(Boolean))].map(x => <option key={x} value={x}>{x}</option>)}</select></Field>
         </div>
         <Field label="Email"><input id="ec-email" type="email" inputMode="email" value={v.email} onChange={e => up('email', e.target.value)} autoComplete="off" /></Field>
         <Field label="Address"><textarea id="ec-addr" value={v.address} onChange={e => up('address', e.target.value)} style={{ minHeight: 64 }} /></Field>
