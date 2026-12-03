@@ -4,6 +4,7 @@ import { PaymentSheet, BookSheet } from './forms.jsx';
 import { MeasureView } from './MeasureForm.jsx';
 import { EditOrderSheet, PaymentList } from './OrderEdit.jsx';
 import { CostSection } from './Profit.jsx';
+import { InvoiceSection } from './Invoice.jsx';
 import * as S from '../data/store.js';
 import { useStore } from '../data/store.js';
 import { can, ORDER_STATUS, PAY_STAGES, orderStatusLabel } from '../data/catalog.js';
@@ -139,6 +140,8 @@ export function OrderView({ id }) {
           {can(me, 'editOrders') && <button className="btn ghost" onClick={() => app.open(<EditOrderSheet order={o} />)}>Edit the order</button>}
         </div>
       </section>}
+
+      {prices && <InvoiceSection o={o} />}
 
       {can(me, 'seeCosts') && <CostSection o={o} />}
     </div>

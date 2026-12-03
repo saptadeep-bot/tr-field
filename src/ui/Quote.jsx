@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp, Icon, Empty, Sheet, Field, Chips, Opt } from './kit.jsx';
 import * as S from '../data/store.js';
+import { IssueInvoiceSheet } from './Invoice.jsx';
 import { useStore } from '../data/store.js';
 import { can, PAY_METHODS, stageLabel } from '../data/catalog.js';
 import { GARMENTS, garment, tierLabel, priceLine, priceQuote, character, OWN, OWN_LABEL, CUSTOM, customCloth, applyAdjust } from '../data/pricing.js';
@@ -334,6 +335,8 @@ export function OrderSheet({ clientId, items, total, adjust, onDone }) {
     app.close(); onDone && onDone();
     app.go('clients'); app.push({ view: 'order', id });
     app.toast('Order confirmed');
+    // The GST invoice comes next, for the owner and the coordinator to check and issue.
+    if (can(me, 'editOrders') && S.get().invoiceSettings) app.open(<IssueInvoiceSheet orderId={id} />);
   };
   return (
     <Sheet eyebrow={c.name} title="Confirm the order"

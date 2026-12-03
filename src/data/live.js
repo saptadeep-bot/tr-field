@@ -94,6 +94,11 @@ export async function loadAll(me) {
     staff ? all('tasks') : Promise.resolve([]),
     staff ? all('dismissed', '*', 'key') : Promise.resolve([])
   ]);
+  // GST invoices (step 9). Before that step is run there are none.
+  const [invoices, isettings] = staff ? await Promise.all([
+    all('invoices', '*', 'seq').catch(() => []),
+    sb.from('invoice_settings').select('*').eq('id', 1).maybeSingle().then(r => r.data || null, () => null)
+  ]) : [[], null];
 
   const pricing = JSON.parse(JSON.stringify(DEFAULT_PRICING));
   if (settings && settings.data) Object.assign(pricing, settings.data.pricing);
@@ -136,6 +141,10 @@ export async function loadAll(me) {
     activity: activity.map(a => ({ ...fromRow('activity', a), at: localDate(a.at), by: a.by || 'system' })).reverse(),
     tasks: tasks.map(t => fromRow('tasks', t)),
     dismissed: Object.fromEntries(dismissed.map(d => [d.key, d.at])),
+    invoices: invoices.map(i => ({ id: i.id, seq: i.seq, number: i.number, orderId: i.order_id, clientId: i.client_id, date: i.invoice_date,
+      status: i.status, total: +i.total, data: i.data || {}, createdAt: localDate(i.created_at), cancelReason: i.cancel_reason || '' })).reverse(),
+    invoiceSettings: isettings ? { prefix: isettings.prefix, pad: isettings.pad, nextNumber: isettings.next_number, gstPct: +isettings.gst_pct,
+      seller: isettings.seller || {}, terms: isettings.terms, notes: isettings.notes, since: isettings.since } : null,
     pricing,
     costRules: csettings && csettings.data ? csettings.data.rules || {} : {},
     nextOrder: 0
@@ -152,7 +161,8 @@ export async function setupCheck() {
     ['4-notifications.sql', 'phone notifications', () => sb.from('notifications').select('id').limit(1)],
     ['5-notification-check.sql', 'who has notifications on', () => sb.rpc('team_push_status')],
     ['7-discounts.sql', 'discounts on quotes and orders', () => sb.from('orders').select('discount').limit(1)],
-    ['7-discounts.sql', '', () => sb.from('quotes').select('adjust').limit(1)]
+    ['7-discounts.sql', '', () => sb.from('quotes').select('adjust').limit(1)],
+    ['9-invoices.sql', 'GST invoices', () => sb.from('invoice_settings').select('id').limit(1)]
   ];
   const res = await Promise.all(probes.map(([, , q]) => q().then(r => !r.error || !/(does not exist|schema cache|Could not find)/i.test(r.error.message || ''), () => true)));
   const out = [];
@@ -207,6 +217,14 @@ export const db = {
   notifyPerson: async uid => check(await sb.rpc('notify_person_test', { p_user: uid })),
   // Who has notifications on, and on which phones (owner and coordinator).
   teamPush: async () => { const { data, error } = await sb.rpc('team_push_status'); if (error) throw error; return Object.fromEntries((data || []).map(r => [r.user_id, r])); },
+  issueInvoice: async (orderId, date, data, total) => {
+    const { data: rows, error } = await sb.rpc('issue_invoice', { p_order: orderId, p_date: date, p_data: data, p_total: total });
+    if (error) throw error;
+    return Array.isArray(rows) ? rows[0] : rows;
+  },
+  cancelInvoice: async (id, reason) => check(await sb.rpc('cancel_invoice', { p_id: id, p_reason: reason || '' })),
+  invoiceSettings: async st => check(await sb.from('invoice_settings').update({ prefix: st.prefix, pad: st.pad, next_number: st.nextNumber,
+    gst_pct: st.gstPct, seller: st.seller, terms: st.terms, notes: st.notes }).eq('id', 1)),
   profile: async (id, patch) => check(await sb.from('profiles').update(toRow('profiles', patch)).eq('id', id)),
   // Each new photo is uploaded under the client; returns the stored paths in order.
   photos: async (clientId, formId, photos) => {

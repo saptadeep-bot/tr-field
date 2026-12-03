@@ -10,12 +10,18 @@ import { can, PAY_STAGES, stageIndex, apptLabel } from './catalog.js';
 // app each action also queues a write to the database, in order, and the copy
 // is refreshed from the database regularly.
 import { LIVE } from '../config.js';
+// Invoice details for the preview build (the live app reads them from the database).
+const PREVIEW_INVOICE_SETTINGS = {
+  prefix: 'INV-', pad: 6, nextNumber: 149, gstPct: 5, terms: 'Due on Receipt', notes: 'Thanks for your business.',
+  seller: { name: 'Turn & River Bespoke LLP', address: 'South Goa Goa 403713\nIndia', gstin: '30AAZFT1296L1ZI', state: 'Goa', stateCode: '30',
+    phone: '9892659707', email: 'turnandriverbespoke@gmail.com', website: 'www.turnandriverbespoke.com' }
+};
 const KEY = 'tr-field-preview-v4';
 let state = LIVE ? emptyState() : load();
 const listeners = new Set();
 
 function emptyState() {
-  return { version: 1, live: true, me: '', users: [], fabrics: [], clients: [], appointments: [], quotes: [], orders: [], mforms: [], activity: [], tasks: [], pricing: {}, dismissed: {}, nextOrder: 0 };
+  return { version: 1, live: true, me: '', users: [], fabrics: [], clients: [], appointments: [], quotes: [], orders: [], mforms: [], activity: [], tasks: [], pricing: {}, dismissed: {}, nextOrder: 0, invoices: [], invoiceSettings: null };
 }
 function load() {
   let s = null;
@@ -29,6 +35,8 @@ function finalize(s) {
     (o.payments || []).forEach(p => { if (p.amount == null) p.amount = Math.round(o.total * (p.pct || 0) / 100); });
   });
   if (!s.me) s.me = 'u-sap';
+  if (!s.invoices) s.invoices = [];
+  if (!s.invoiceSettings) s.invoiceSettings = { ...PREVIEW_INVOICE_SETTINGS, since: today() };
   if (!s.mforms) s.mforms = [];
   return s;
 }
@@ -66,6 +74,15 @@ function persist(fn) {
     onError(e);
     refresh(true);
   }).finally(() => { pending--; });
+}
+// A write whose result the screen waits for (an invoice number, say). It runs
+// after every write queued before it, so a new order is saved before its
+// invoice. Errors go back to the screen instead of the general toast.
+function persistResult(fn) {
+  changes++; pending++;
+  const p = chain.then(() => fn(live.db));
+  chain = p.catch(() => {}).finally(() => { pending--; });
+  return p;
 }
 let refreshing = null;
 export function refresh(force) {
@@ -448,3 +465,57 @@ export function updateUser(id, patch) {
   persist(db => db.profile(id, patch));
 }
 export function flushed() { return chain; }
+
+// ---------- GST tax invoices ----------
+export function orderInvoices(orderId, s = state) { return (s.invoices || []).filter(i => i.orderId === orderId).sort((a, b) => b.seq - a.seq); }
+export function liveInvoice(orderId, s = state) { return (s.invoices || []).find(i => i.orderId === orderId && i.status === 'issued') || null; }
+export function nextInvoiceNumber(s = state) {
+  const st = s.invoiceSettings; if (!st) return '';
+  return st.prefix + String(st.nextNumber).padStart(st.pad, '0');
+}
+// Orders made in the app since invoices started there that still have none.
+export function toInvoice(user, s = state) {
+  const st = s.invoiceSettings; if (!st || !can(user, 'editOrders')) return [];
+  return visibleOrders(user, s).filter(o => o.createdAt >= st.since && +o.total > 0 && !liveInvoice(o.id, s))
+    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+}
+// data: buyer, placeOfSupply, gstPct, lines, notes, orderTotal. total: the invoice total.
+export function issueInvoice(orderId, date, data, total) {
+  const s0 = get();
+  const o = s0.orders.find(x => x.id === orderId);
+  if (!s0.live) {
+    const st = s0.invoiceSettings;
+    if (liveInvoice(orderId, s0)) return Promise.reject(new Error('This order already has an invoice. Cancel it first to issue a new one.'));
+    const number = nextInvoiceNumber(s0);
+    const inv = { id: uid('inv'), seq: st.nextNumber, number, orderId, clientId: o.clientId, date, status: 'issued', total, createdAt: today(),
+      data: { ...data, seller: st.seller, number, date, terms: st.terms, notes: data.notes || st.notes, orderNumber: o.number } };
+    set(s => { s.invoices = [inv, ...s.invoices]; s.invoiceSettings = { ...st, nextNumber: st.nextNumber + 1 }; });
+    log(o.clientId, `Tax invoice ${number} issued for ${o.number}.`);
+    return Promise.resolve(inv);
+  }
+  return persistResult(async db => {
+    const r = await db.issueInvoice(orderId, date, data, total);
+    const inv = { id: r.id, seq: r.seq, number: r.number, orderId, clientId: o.clientId, date, status: 'issued', total, createdAt: today(), data: r.data };
+    set(s => {
+      s.invoices = [inv, ...(s.invoices || [])];
+      if (s.invoiceSettings) s.invoiceSettings = { ...s.invoiceSettings, nextNumber: r.seq + 1 };
+      s.activity = [{ id: uid('l'), clientId: o.clientId, text: `Tax invoice ${r.number} issued for ${o.number}.`, at: today(), by: s.me }, ...s.activity];
+    });
+    return inv;
+  });
+}
+export function cancelInvoice(id, reason) {
+  const inv = (get().invoices || []).find(i => i.id === id); if (!inv) return Promise.resolve();
+  const apply = () => set(s => { s.invoices = s.invoices.map(i => (i.id === id ? { ...i, status: 'cancelled', cancelReason: reason || 'Cancelled' } : i)); });
+  if (!get().live) { apply(); log(inv.clientId, `Tax invoice ${inv.number} cancelled${reason ? `: ${reason}` : ''}.`); return Promise.resolve(); }
+  return persistResult(async db => { await db.cancelInvoice(id, reason); apply(); });
+}
+export function saveInvoiceSettings(next) {
+  const prev = get().invoiceSettings;
+  if (!get().live) {
+    const used = Math.max(0, ...(get().invoices || []).map(i => i.seq));
+    if (next.nextNumber <= used) return Promise.reject(new Error(`The next invoice number must be after ${used}, the last one issued.`));
+    set(s => { s.invoiceSettings = { ...prev, ...next }; }); return Promise.resolve();
+  }
+  return persistResult(async db => { await db.invoiceSettings(next); set(s => { s.invoiceSettings = { ...prev, ...next }; }); });
+}

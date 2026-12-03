@@ -1,3 +1,4 @@
+import { InvoicesPage } from './Invoice.jsx';
 import React, { useEffect } from 'react';
 import { AppCtx, useAppState, Icon, Avatar, pendingDraft } from './kit.jsx';
 import { RoleSheet, NewClientSheet, EditClientSheet } from './forms.jsx';
@@ -95,6 +96,7 @@ export function App() {
     else if (top.view === 'pricing') body = <Pricing />;
     else if (top.view === 'profit') body = can(me, 'seeCosts') ? <ProfitPage /> : null;
     else if (top.view === 'about') body = <About />;
+    else if (top.view === 'invoices') body = can(me, 'editOrders') ? <InvoicesPage /> : null;
   } else {
     body = tab === 'today' ? <Today /> : tab === 'pipeline' ? <Pipeline /> : tab === 'clients' ? <Clients /> : tab === 'quote' ? <Quote /> : tab === 'work' ? <OrdersList work /> : <More />;
   }

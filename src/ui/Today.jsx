@@ -7,6 +7,7 @@ import { can, apptLabel, CITIES, orderStatusLabel, market } from '../data/catalo
 import { Chips } from './kit.jsx';
 import { orderCost } from '../data/costs.js';
 import { NotifyCard } from './Notify.jsx';
+import { InvoiceTodo } from './Invoice.jsx';
 import { today, fmtLong, fmtTime, dueLabel, addDays, fmtDate, rel, inr } from '../data/util.js';
 
 export function Today() {
@@ -50,6 +51,8 @@ function TeamToday() {
           {' · '}{due.length ? `${due.length} follow-up${due.length > 1 ? 's' : ''} due${overdue ? `, ${overdue} overdue` : ''}` : 'nothing due'}
         </p>
       </header>
+
+      <InvoiceTodo />
 
       {inbox.length > 0 && (
         <section className="sec">
@@ -293,6 +296,7 @@ function OwnerToday() {
       )}
       {s.live && <NotifyCard />}
       <Sales orders={s.orders} />
+      <InvoiceTodo />
 
       {inbox.length > 0 && (
         <section className="sec">

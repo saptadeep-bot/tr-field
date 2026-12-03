@@ -94,20 +94,21 @@ export async function exportProfit(s, from, to, label) {
   const XLSX = await import('xlsx');
   const rows = profitRows(s, from, to);
   const head = ['Month', 'Order date', 'Order', 'Client', 'Phone', 'Address', 'City', 'Stage', 'Order details', 'Order value (incl. GST)', 'GST', 'Value before GST',
-    'Fabric cost', 'Stitching cost', 'Travel cost', 'Other cost', 'Total cost', 'Profit', 'Margin %', 'Received so far', 'Costs complete', 'Missing'];
+    'Fabric cost', 'Stitching cost', 'Travel cost', 'Other cost', 'Total cost', 'Profit', 'Margin %', 'Received so far', 'Invoice no.', 'Costs complete', 'Missing'];
   const detail = l => [l.label, TIERS[l.item.tier] || '', l.item.cloth || (l.f ? [l.f.house, l.f.mill, l.f.design].filter(Boolean).join(' ') : '')].filter(Boolean).join(', ');
+  const invNo = id => ((s.invoices || []).find(i => i.orderId === id && i.status === 'issued') || {}).number || '';
   const body = rows.map(({ o, c, k }) => [
     o.createdAt.slice(0, 7), o.createdAt, o.number, c.name || '', c.phone || '', (c.address || '').replace(/\n/g, ', '), c.city || '', o.status,
     k.lines.map(detail).join(' | ') + (o.discount && o.discount.amount ? ` | ${o.discount.label} −${o.discount.amount}` : ''), k.total, k.gst, k.net, k.cloth ?? '', k.stitching ?? '', k.travel ?? '', k.other,
     k.cost, k.complete ? k.profit : '', k.complete && k.net ? Math.round(k.margin * 1000) / 10 : '', (o.payments || []).reduce((t, p) => t + (+p.amount || 0), 0),
-    k.complete ? 'Yes' : 'No', k.missing.join(', ')
+    invNo(o.id), k.complete ? 'Yes' : 'No', k.missing.join(', ')
   ]);
   const tot = (i, rs = body) => rs.reduce((t, r) => t + (+r[i] || 0), 0);
-  const totals = ['', '', '', `Total · ${body.length} orders`, '', '', '', '', '', tot(9), tot(10), tot(11), tot(12), tot(13), tot(14), tot(15), tot(16), '', '', tot(19), '', ''];
+  const totals = ['', '', '', `Total · ${body.length} orders`, '', '', '', '', '', tot(9), tot(10), tot(11), tot(12), tot(13), tot(14), tot(15), tot(16), '', '', tot(19), '', '', ''];
   // Profit only from orders whose costs are all in, so the figure is never flattering.
-  const full = body.filter(r => r[20] === 'Yes');
+  const full = body.filter(r => r[21] === 'Yes');
   const profitRow = ['', '', '', `Profit · ${full.length} of ${body.length} orders with full costs`, '', '', '', '', '', tot(9, full), tot(10, full), tot(11, full), tot(12, full), tot(13, full), tot(14, full), tot(15, full), tot(16, full), tot(17, full),
-    tot(11, full) ? Math.round(tot(17, full) / tot(11, full) * 1000) / 10 : '', tot(19, full), '', ''];
+    tot(11, full) ? Math.round(tot(17, full) / tot(11, full) * 1000) / 10 : '', tot(19, full), '', '', ''];
   const ws = XLSX.utils.aoa_to_sheet([head, ...body, [], totals, profitRow]);
   ws['!cols'] = head.map((h, i) => ({ wch: [8, 11, 9, 22, 15, 36, 10, 10, 50][i] || Math.max(10, h.length + 2) }));
   const wb = XLSX.utils.book_new();

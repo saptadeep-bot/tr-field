@@ -21,6 +21,7 @@ export function More() {
     me.role !== 'tailor' && ['cloth', 'cloth', 'Cloth library', can(me, 'seeCosts') ? 'Prices and costs, from the reckoner' : 'Mill, design, character and price'],
     can(me, 'manageTeam') && ['team', 'people', 'Team and access', 'Who signs in and what they see'],
     can(me, 'editPricing') && ['pricing', 'sliders', 'Pricing rules', 'Stitching charges, cloth consumption, fees, GST'],
+    can(me, 'editOrders') && ['invoices', 'quote', 'GST invoices', 'Issued invoices, Excel for your CA, business details'],
     can(me, 'seeCosts') && ['profit', 'box', 'Costs & profit', 'Only you: costs by city, profit per order, Excel'],
     s.live ? ['about', 'info', 'Account', 'Password, backup, sign out'] : ['about', 'info', 'About this preview', 'What is sample data, and what changes when it goes live']
   ].filter(Boolean);
