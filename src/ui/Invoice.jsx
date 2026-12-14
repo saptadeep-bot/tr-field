@@ -31,7 +31,7 @@ export async function shareInvoice(inv, order) {
   download(blob, name); return 'downloaded';
 }
 
-function InvoiceButtons({ inv, order, small }) {
+export function InvoiceButtons({ inv, order, small }) {
   const app = useApp();
   const [busy, setBusy] = useState('');
   const run = (k, fn) => async () => {

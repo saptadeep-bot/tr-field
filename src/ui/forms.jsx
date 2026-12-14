@@ -393,3 +393,28 @@ export function RoleSheet() {
     </Sheet>
   );
 }
+
+// Delete a client for good: for leads who never come back (a postponed visit
+// that never gets rebooked, say). Owner only; a client with orders can't be
+// deleted — mark him lost instead.
+export function DeleteClientSheet({ clientId }) {
+  const app = useApp();
+  const s = useStore();
+  const c = S.clientById(clientId, s);
+  if (!c) return null;
+  const visits = s.appointments.filter(a => a.clientId === clientId).length;
+  const quotes = s.quotes.filter(q => q.clientId === clientId).length;
+  const forms = (s.mforms || []).filter(f => f.clientId === clientId).length;
+  const goes = [visits && `${visits} visit${visits > 1 ? 's' : ''}`, quotes && `${quotes} quote${quotes > 1 ? 's' : ''}`, forms && 'measurements', 'notes and history'].filter(Boolean);
+  return (
+    <Sheet eyebrow={c.city || 'Client'} title={`Delete ${c.name}?`}
+      foot={<><button className="btn ghost" onClick={app.close}>Keep</button><button className="btn primary" id="dc-go" style={{ background: 'var(--late)', borderColor: 'var(--late)' }} onClick={() => {
+        const tab = app.tab;
+        S.deleteClient(clientId);
+        app.close(); app.go(tab); app.toast(`${c.name} deleted`);
+      }}>Delete for good</button></>}>
+      <p className="small" style={{ margin: 0 }}>This removes {c.name} from the app with {goes.join(', ')}. It can't be undone.</p>
+      <p className="small muted" style={{ marginBottom: 0 }}>If he might come back one day, mark him lost instead: he stays on record and out of the way.</p>
+    </Sheet>
+  );
+}

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useApp, Icon, Empty, StagePill, Avatar, Chips } from './kit.jsx';
-import { NewClientSheet, BookSheet, StageSheet, AssignSheet, NoteSheet, OutcomeSheet, EditClientSheet } from './forms.jsx';
+import { NewClientSheet, BookSheet, StageSheet, AssignSheet, NoteSheet, OutcomeSheet, EditClientSheet, DeleteClientSheet } from './forms.jsx';
+import { IssueInvoiceSheet, InvoiceButtons } from './Invoice.jsx';
 import { MeasureView } from './MeasureForm.jsx';
 import { NewOrderSheet } from './OrderEdit.jsx';
 import { FollowRow } from './Today.jsx';
@@ -115,6 +116,9 @@ export function ClientView({ id, startTab }) {
           <dt>Client since</dt><dd>{fmtDate(c.createdAt)}</dd>
         </dl>
         {c.notes && <div className="card"><div className="eyebrow">Notes</div><p style={{ margin: '6px 0 0' }}>{c.notes}</p></div>}
+        {me.role === 'owner' && (S.canDeleteClient(me, id, s)
+          ? <button className="link" id="cl-delete" style={{ alignSelf: 'flex-start', color: 'var(--late)' }} onClick={() => app.open(<DeleteClientSheet clientId={id} />)}>Delete this client</button>
+          : <p className="tiny muted" style={{ margin: 0 }}>Clients with an order can't be deleted. Mark him lost instead.</p>)}
       </div>}
 
       {tab === 'visits' && <section className="sec">
@@ -138,15 +142,24 @@ export function ClientView({ id, startTab }) {
 
       {tab === 'orders' && <section className="stack">
         {can(me, 'editOrders') && <button className="btn ghost" style={{ alignSelf: 'flex-start' }} onClick={() => app.open(<NewOrderSheet clientId={id} />)}><Icon n="plus" />Enter an order</button>}
-        {orders.length ? <div className="list">{orders.map(o => (
-          <button className="item" key={o.id} onClick={() => app.push({ view: 'order', id: o.id })}>
-            <div className="item-main">
-              <div className="item-title">{o.number} · {orderStatusLabel(o.status)}</div>
-              <div className="item-sub">{o.items.length} garment{o.items.length > 1 ? 's' : ''} · ordered {fmtDate(o.createdAt)}{o.dates.delivery ? ` · delivery ${fmtDate(o.dates.delivery)}` : ''}</div>
+        {orders.length ? <div className="list">{orders.map(o => {
+          // The GST invoice for each order: issue it here, or send the one issued.
+          const inv = s.invoiceSettings && can(me, 'seePrices') ? S.liveInvoice(o.id, s) : null;
+          const canIssue = s.invoiceSettings && can(me, 'editOrders') && !inv && +o.total > 0;
+          return (
+            <div className="item" key={o.id} style={{ flexWrap: 'wrap' }}>
+              <div className="item-main press" role="button" tabIndex={0} onClick={() => app.push({ view: 'order', id: o.id })}>
+                <div className="item-title">{o.number} · {orderStatusLabel(o.status)}</div>
+                <div className="item-sub">{o.items.length} garment{o.items.length > 1 ? 's' : ''} · ordered {fmtDate(o.createdAt)}{o.dates.delivery ? ` · delivery ${fmtDate(o.dates.delivery)}` : ''}</div>
+              </div>
+              {can(me, 'seePrices') && <div className="item-end num">{inr(o.total)}<div className="tiny muted">{inr(S.paid(o))} paid</div></div>}
+              {(inv || canIssue) && <div className="row wrap" style={{ width: '100%', gap: 8, alignItems: 'center' }}>
+                {inv ? <><span className="tiny muted">GST invoice {inv.number}</span><InvoiceButtons inv={inv} order={o} small /></>
+                  : <button className="btn small ghost" id={`cl-inv-${o.number}`} onClick={() => app.open(<IssueInvoiceSheet orderId={o.id} />)}>Make the GST invoice</button>}
+              </div>}
             </div>
-            {can(me, 'seePrices') && <div className="item-end num">{inr(o.total)}<div className="tiny muted">{inr(S.paid(o))} paid</div></div>}
-          </button>
-        ))}</div> : <Empty title="No orders yet." />}
+          );
+        })}</div> : <Empty title="No orders yet." />}
         {!tailor && quotes.length > 0 && <>
           <div className="eyebrow">Quotes</div>
           <div className="list">{quotes.map(q => (

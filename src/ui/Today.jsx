@@ -1,13 +1,12 @@
 import React from 'react';
 import { useApp, Icon, Empty } from './kit.jsx';
-import { OutcomeSheet, AssignSheet, BookSheet } from './forms.jsx';
+import { OutcomeSheet, AssignSheet, BookSheet , DeleteClientSheet } from './forms.jsx';
 import * as S from '../data/store.js';
 import { useStore } from '../data/store.js';
 import { can, apptLabel, CITIES, orderStatusLabel, market } from '../data/catalog.js';
 import { Chips } from './kit.jsx';
 import { orderCost } from '../data/costs.js';
 import { NotifyCard } from './Notify.jsx';
-import { InvoiceTodo } from './Invoice.jsx';
 import { today, fmtLong, fmtTime, dueLabel, addDays, fmtDate, rel, inr } from '../data/util.js';
 
 export function Today() {
@@ -51,8 +50,6 @@ function TeamToday() {
           {' · '}{due.length ? `${due.length} follow-up${due.length > 1 ? 's' : ''} due${overdue ? `, ${overdue} overdue` : ''}` : 'nothing due'}
         </p>
       </header>
-
-      <InvoiceTodo />
 
       {inbox.length > 0 && (
         <section className="sec">
@@ -241,6 +238,7 @@ function Postponed({ items, showOwner }) {
             <div className="row" style={{ gap: 6 }}>
               {c.phone && <a className="btn small ghost" href={`tel:${c.phone.replace(/\s/g, '')}`} aria-label={`Call ${c.name}`}><Icon n="phone" style={{ width: 16, height: 16 }} /></a>}
               {can(me, 'book') && <button className="btn small" onClick={() => app.open(<BookSheet clientId={c.id} type={last ? last.type : 'consult'} />)}>Book</button>}
+              {S.canDeleteClient(me, c.id, s) && <button className="btn small ghost" aria-label={`Delete ${c.name}`} onClick={() => app.open(<DeleteClientSheet clientId={c.id} />)}><Icon n="x" style={{ width: 16, height: 16 }} /></button>}
             </div>
           </div>
         );
@@ -296,7 +294,6 @@ function OwnerToday() {
       )}
       {s.live && <NotifyCard />}
       <Sales orders={s.orders} />
-      <InvoiceTodo />
 
       {inbox.length > 0 && (
         <section className="sec">

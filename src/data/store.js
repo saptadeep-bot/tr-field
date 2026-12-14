@@ -519,3 +519,22 @@ export function saveInvoiceSettings(next) {
   }
   return persistResult(async db => { await db.invoiceSettings(next); set(s => { s.invoiceSettings = { ...prev, ...next }; }); });
 }
+
+// ---------- deleting a client ----------
+// Only the owner, and only a client with no orders (orders carry payments and
+// tax invoices, which must stay on record). Visits, quotes, measurements,
+// tasks and history go with the client.
+export function canDeleteClient(user, clientId, s = state) {
+  return !!user && user.role === 'owner' && !s.orders.some(o => o.clientId === clientId);
+}
+export function deleteClient(id) {
+  set(s => {
+    s.clients = s.clients.filter(c => c.id !== id);
+    s.appointments = s.appointments.filter(a => a.clientId !== id);
+    s.quotes = s.quotes.filter(q => q.clientId !== id);
+    s.tasks = s.tasks.filter(t => t.clientId !== id);
+    s.activity = s.activity.filter(l => l.clientId !== id);
+    s.mforms = (s.mforms || []).filter(f => f.clientId !== id);
+  });
+  persist(db => db.remove('clients', id));
+}
