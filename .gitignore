@@ -6,3 +6,6 @@ shots/
 supabase/02_import.sql
 *.json.bak
 .env*
+
+# Dealer cost prices are owner-only: never in the code repository
+supabase/10_fabric_prices_*.sql
