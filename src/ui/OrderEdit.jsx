@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { useApp, Sheet, Field, Chips, Icon } from './kit.jsx';
 import * as S from '../data/store.js';
-import { ORDER_STATUS, PAY_METHODS, PAY_STAGES, can } from '../data/catalog.js';
+import { ORDER_STATUS, PAY_METHODS, PAY_STAGES, can, scheduleFrom } from '../data/catalog.js';
 import { GARMENTS, TIERS, garment } from '../data/pricing.js';
-import { today, inr, uid, fmtDate } from '../data/util.js';
+import { today, inr, uid, fmtDate, addDays } from '../data/util.js';
 
 const digits = v => String(v).replace(/[^\d]/g, '');
 function newLine() { return { id: uid('i'), garment: 'twoPiece', tier: 'rtw', qty: 1, cloth: '', fabricId: null, specs: '' }; }
@@ -55,8 +55,13 @@ export function NewOrderSheet({ clientId }) {
   const [total, setTotal] = useState('');
   const [date, setDate] = useState(today());
   const [status, setStatus] = useState('confirmed');
-  const [trial, setTrial] = useState('');
-  const [delivery, setDelivery] = useState('');
+  // An order booked today (or later) gets the standard timeline: day 8, 12
+  // and 15 from the order date. Back-dated orders start blank, to be typed in.
+  const plan = d => (d >= today() ? scheduleFrom(d, addDays) : { trial1: '', trial2: '', delivery: '' });
+  const [dates, setDates] = useState(() => plan(today()));
+  const [datesTouched, setDatesTouched] = useState(false);
+  const setD = (k, v) => { setDatesTouched(true); setDates(d => ({ ...d, [k]: v })); };
+  const changeDate = v => { setDate(v); if (!datesTouched) setDates(plan(v)); };
   const [paid, setPaid] = useState('');
   const [method, setMethod] = useState('UPI');
   const [payDate, setPayDate] = useState(today());
@@ -64,7 +69,7 @@ export function NewOrderSheet({ clientId }) {
   const [notes, setNotes] = useState('');
   const ok = +total > 0 && items.length > 0;
   const save = () => {
-    const id = S.addManualOrder({ clientId, items, total: +total, createdAt: date, status, dates: { trial1: trial, trial2: '', delivery },
+    const id = S.addManualOrder({ clientId, items, total: +total, createdAt: date, status, dates,
       payment: +paid > 0 ? { amount: +paid, method, date: payDate, reference: payNote.trim() } : null, notes: notes.trim() });
     app.close(); app.toast('Order saved'); app.push({ view: 'order', id });
   };
@@ -75,12 +80,13 @@ export function NewOrderSheet({ clientId }) {
         <Lines items={items} setItems={setItems} />
         <div className="grid2">
           <Field label="Order value (₹)" hint="Including GST"><input id="oe-total" inputMode="numeric" value={total} onChange={e => setTotal(digits(e.target.value))} /></Field>
-          <Field label="Order date"><input id="oe-date" type="date" value={date} onChange={e => setDate(e.target.value)} /></Field>
+          <Field label="Order date"><input id="oe-date" type="date" value={date} onChange={e => changeDate(e.target.value)} /></Field>
         </div>
         <div className="stack-s"><div className="eyebrow">Stage</div><Chips wrap value={status} onChange={setStatus} options={ORDER_STATUS.map(x => ({ key: x.key, label: x.label }))} /></div>
-        <div className="grid2">
-          <Field label="Trial 1"><input id="oe-trial" type="date" value={trial} onChange={e => setTrial(e.target.value)} /></Field>
-          <Field label="Delivery"><input id="oe-del" type="date" value={delivery} onChange={e => setDelivery(e.target.value)} /></Field>
+        <div className="grid3">
+          <Field label="Trial 1"><input id="oe-trial" type="date" value={dates.trial1} onChange={e => setD('trial1', e.target.value)} /></Field>
+          <Field label="Trial 2"><input id="oe-trial2" type="date" value={dates.trial2} onChange={e => setD('trial2', e.target.value)} /></Field>
+          <Field label="Delivery"><input id="oe-del" type="date" value={dates.delivery} onChange={e => setD('delivery', e.target.value)} /></Field>
         </div>
         <section className="stack-s">
           <div className="eyebrow">Payment received so far</div>

@@ -174,9 +174,9 @@ export function OutcomeSheet({ appt }) {
     if (isTrial && order) {
       if (appt.type === 'trial1') {
         S.setOrderStatus(order.id, 'trial2');
-        S.addTask({ clientId: c.id, title: out === 'alter' ? 'Book trial 2 once the alterations are back' : 'Book trial 2', due: addDays(today(), out === 'alter' ? 7 : 3), assignedTo: c.assignedTo });
+        S.addTask({ clientId: c.id, title: out === 'alter' ? 'Book trial 2 once the alterations are back' : 'Book trial 2', due: addDays(today(), out === 'alter' ? 7 : 1), assignedTo: c.assignedTo });
       } else {
-        S.addTask({ clientId: c.id, title: out === 'alter' ? 'Book the next fitting after alterations' : 'Book the delivery', due: addDays(today(), out === 'alter' ? 7 : 3), assignedTo: c.assignedTo });
+        S.addTask({ clientId: c.id, title: out === 'alter' ? 'Book the next fitting after alterations' : 'Book the delivery', due: addDays(today(), out === 'alter' ? 7 : 1), assignedTo: c.assignedTo });
       }
     }
     if (appt.type === 'delivery' && order) S.setOrderStatus(order.id, 'delivered');

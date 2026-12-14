@@ -3,7 +3,7 @@ import { useApp, Icon, Empty, Sheet, Field, Chips, Opt } from './kit.jsx';
 import * as S from '../data/store.js';
 import { IssueInvoiceSheet } from './Invoice.jsx';
 import { useStore } from '../data/store.js';
-import { can, PAY_METHODS, stageLabel } from '../data/catalog.js';
+import { can, PAY_METHODS, stageLabel, SCHEDULE, scheduleFrom } from '../data/catalog.js';
 import { GARMENTS, garment, tierLabel, priceLine, priceQuote, character, OWN, OWN_LABEL, CUSTOM, customCloth, applyAdjust } from '../data/pricing.js';
 import { today, addDays, inr, uid, fmtDate } from '../data/util.js';
 
@@ -318,7 +318,14 @@ export function OrderSheet({ clientId, items, total, adjust, onDone }) {
   const s = useStore();
   const me = S.me(s);
   const c = S.clientById(clientId, s);
-  const [dates, setDates] = useState({ trial1: addDays(today(), 21), trial2: addDays(today(), 35), delivery: addDays(today(), 45) });
+  // Day 8, day 12 and day 15 from today. Moving trial 1 moves the other two
+  // with it, keeping the same gaps, unless they were changed by hand.
+  const [dates, setDates] = useState(() => scheduleFrom(today(), addDays));
+  const [moved, setMoved] = useState({});
+  const setTrial1 = v => setDates(d => ({ trial1: v,
+    trial2: moved.trial2 || !v ? d.trial2 : addDays(v, SCHEDULE.trial2 - SCHEDULE.trial1),
+    delivery: moved.delivery || !v ? d.delivery : addDays(v, SCHEDULE.delivery - SCHEDULE.trial1) }));
+  const setOther = (k, v) => { setMoved(m => ({ ...m, [k]: true })); setDates(d => ({ ...d, [k]: v })); };
   const [specs, setSpecs] = useState(() => Object.fromEntries(items.map(i => [i.id, ''])));
   // The final order value is agreed with the client, so it's typed in here,
   // never filled from the quote. The quote's total is shown for reference.
@@ -348,10 +355,11 @@ export function OrderSheet({ clientId, items, total, adjust, onDone }) {
         {value > 0 && Math.abs(value - total) > 1 && <p className="tiny muted" style={{ margin: 0 }}>{value < total ? `${inr(total - value)} below the quote` : `${inr(value - total)} above the quote`} — recorded on the order with the quoted price.</p>}
         <div className="eyebrow">Fittings and delivery</div>
         <div className="grid3">
-          <Field label="Trial 1"><input id="os-t1" type="date" value={dates.trial1} onChange={e => setDates(d => ({ ...d, trial1: e.target.value }))} /></Field>
-          <Field label="Trial 2"><input id="os-t2" type="date" value={dates.trial2} onChange={e => setDates(d => ({ ...d, trial2: e.target.value }))} /></Field>
-          <Field label="Delivery"><input id="os-dl" type="date" value={dates.delivery} onChange={e => setDates(d => ({ ...d, delivery: e.target.value }))} /></Field>
+          <Field label="Trial 1"><input id="os-t1" type="date" value={dates.trial1} onChange={e => setTrial1(e.target.value)} /></Field>
+          <Field label="Trial 2"><input id="os-t2" type="date" value={dates.trial2} onChange={e => setOther('trial2', e.target.value)} /></Field>
+          <Field label="Delivery"><input id="os-dl" type="date" value={dates.delivery} onChange={e => setOther('delivery', e.target.value)} /></Field>
         </div>
+        <p className="tiny muted" style={{ margin: 0 }}>Standard timeline from today: trial 1 on day {SCHEDULE.trial1}, trial 2 on day {SCHEDULE.trial2}–{SCHEDULE.trial2 + 1}, delivery on day {SCHEDULE.delivery}.</p>
         {c.eventDate && dates.delivery > c.eventDate && <p className="small" style={{ color: 'var(--late)', margin: 0 }}>Delivery falls after his event on {fmtDate(c.eventDate)}.</p>}
         <div className="eyebrow">Specifications for the workroom</div>
         {items.map(i => {

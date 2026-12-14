@@ -179,7 +179,7 @@ export function followUps(user, s = state) {
     const tri = s.appointments.find(a => a.clientId === c.id && a.type === 'trial1' && a.status === 'scheduled');
     if (tri && diffDays(tri.date, t) <= 1 && diffDays(tri.date, t) >= 0) push(`conf-t1:${tri.id}`, c.id, 'Confirm the trial with the client', addDays(tri.date, -1) < t ? t : addDays(tri.date, -1), rep, 'confirm');
     if (o.status === 'delivered' && o.dates.delivery) push(`check:${o.id}`, c.id, 'Check in on fit, and ask for a photo in the suit', addDays(o.dates.delivery, 7), rep, 'care');
-    if (o.status === 'production' && o.dates.trial1 && diffDays(o.dates.trial1, t) <= 3 && !tri) push(`book-t1:${o.id}`, c.id, `Book trial 1 — ${o.number}`, addDays(o.dates.trial1, -3) < t ? t : addDays(o.dates.trial1, -3), rep, 'book');
+    if (['confirmed', 'production'].includes(o.status) && o.dates.trial1 && diffDays(o.dates.trial1, t) <= 3 && !tri) push(`book-t1:${o.id}`, c.id, `Book trial 1 — ${o.number}`, addDays(o.dates.trial1, -3) < t ? t : addDays(o.dates.trial1, -3), rep, 'book');
   });
   s.tasks.filter(x => !x.done && ids.has(x.clientId)).forEach(x => out.push({ key: x.id, clientId: x.clientId, title: x.title, due: x.due, owner: x.assignedTo, kind: isRebook(x) ? 'rebook' : 'manual', auto: false }));
   const mine = user.role === 'rep' ? out.filter(x => !x.owner || x.owner === user.id) : out;

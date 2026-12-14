@@ -85,6 +85,14 @@ export const PAY_STAGES = [
   { key: 'delivery', label: 'On delivery', pct: 20, when: 'On delivery' }
 ];
 
+// The standard timeline from the day an order is booked: trial 1 on day 8,
+// trial 2 on day 12 (or 13), delivery on day 15. New orders start with these
+// dates; orders booked before this change keep theirs.
+export const SCHEDULE = { trial1: 8, trial2: 12, delivery: 15 };
+export function scheduleFrom(booked, addDays) {
+  return { trial1: addDays(booked, SCHEDULE.trial1), trial2: addDays(booked, SCHEDULE.trial2), delivery: addDays(booked, SCHEDULE.delivery) };
+}
+
 export const ORDER_STATUS = [
   { key: 'confirmed', label: 'Confirmed' },
   { key: 'production', label: 'With tailor' },
