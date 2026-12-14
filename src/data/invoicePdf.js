@@ -3,7 +3,7 @@
 // table, totals, amount in words, signature box). Loaded only when needed.
 import { jsPDF } from 'jspdf';
 import { UBUNTU_REG, UBUNTU_BOLD, UBUNTU_BOLDIT, LOGO } from './invoiceAssets.js';
-import { invoiceSums, money, inWords, dmy, placeLabel } from './invoice.js';
+import { invoiceSums, money, inWords, dmy, placeLabel, discountLabel } from './invoice.js';
 
 const L = 39.6, R = 566.5, TOP = 50.4, BOTTOM = 790.4;
 const GREY = [165, 165, 165], BAND = [242, 243, 245], INK = [34, 34, 34], SOFT = [80, 80, 80], RED = [214, 40, 40];
@@ -82,7 +82,12 @@ export function invoicePdf(inv, { paid = 0, cancelled = false, reason = '', kind
   // ---- item table
   const inter = sums.inter;
   const taxName = inter ? ['IGST'] : ['CGST', 'SGST'];
-  const cols = inter
+  // With a discount the table shows each line at its full value, and the
+  // discount and GST follow in the totals; per-line tax columns would only confuse.
+  const plain = sums.discount > 0;
+  const cols = plain
+    ? { n: [L, 66.2], item: [66.2, 300], hsn: [300, 358], qty: [358, 405], rate: [405, 480], t: [], amt: [480, R] }
+    : inter
     ? { n: [L, 66.2], item: [66.2, 213.8], hsn: [213.8, 266.3], qty: [266.3, 324.6], rate: [324.6, 382.2], t: [[382.2, 439.8, 497.4]], amt: [497.4, R] }
     : { n: [L, 62], item: [62, 200], hsn: [200, 245], qty: [245, 280], rate: [280, 337], t: [[337, 362, 404], [404, 429, 471]], amt: [471, R] };
   const tableTop = y;
@@ -147,7 +152,11 @@ export function invoicePdf(inv, { paid = 0, cancelled = false, reason = '', kind
     font(doc, style, size, color); doc.text(v, 560.7, ty, { align: 'right' });
     ty += 12.2;
   };
-  row('Sub Total', money(sums.subtotal));
+  row(sums.discount > 0 ? 'Total Value' : 'Sub Total', money(sums.subtotal));
+  if (sums.discount > 0) {
+    row(discountLabel(inv.discount), `(-) ${money(sums.discount)}`);
+    row('Taxable Value', money(sums.taxable), 'bold');
+  }
   if (inter) row(`IGST${sums.pct} (${sums.pct}%)`, money(sums.igst));
   else { row(`CGST${sums.pct / 2} (${sums.pct / 2}%)`, money(sums.cgst)); row(`SGST${sums.pct / 2} (${sums.pct / 2}%)`, money(sums.sgst)); }
   if (sums.roundOff) row('Rounding', money(sums.roundOff));

@@ -69,14 +69,39 @@ export function draftInvoice(order, client, fabrics, pricing, settings) {
   const total = +order.total || 0;
   const items = (order.items || []).filter(Boolean);
   const pq = items.length ? priceQuote(items, fabrics || [], pricing || {}) : null;
-  // Weights: each line's quoted price; equal shares by quantity if the quote is incomplete.
+  const taxable = r2(total / (1 + pct / 100));
+  const stateCode = stateForCity(client.city, client.address);
+  const base = {
+    date: '',
+    buyer: { name: client.name || '', address: client.address || '', gstin: '' },
+    placeOfSupply: stateCode,
+    gstPct: pct,
+    notes: '',
+    orderTotal: total,
+    discount: null
+  };
+  // A discounted order: the lines at their list price, then the discount
+  // shown on its own, then GST on what is left.
+  const listed = pq && pq.complete ? r2(pq.lines.reduce((t, l) => t + l.lineTotal, 0)) : 0;
+  const d = order.discount;
+  if (d && +d.amount > 0 && listed > taxable) {
+    const lines = items.map((it, i) => {
+      const qty = Math.max(1, parseInt(it.qty || 1, 10));
+      return { ...lineFor(it), qty, rate: r2(pq.lines[i].lineTotal / qty) };
+    });
+    const listedExact = r2(lines.reduce((t, l) => t + r2(l.qty * l.rate), 0));
+    // A quote's discount is known exactly; an order's comes from the agreed value.
+    const amount = d.exact ? r2(+d.amount) : r2(listedExact - taxable);
+    return { ...base, lines, discount: { amount, label: d.label || 'Discount', note: d.note || '' } };
+  }
+  // Otherwise the agreed value is shared out over the lines in proportion to
+  // the quote (equal shares by quantity if the quote is incomplete).
   const weights = items.map((it, i) => {
     const l = pq && pq.lines[i];
     if (pq && pq.complete && l && l.lineTotal > 0) return l.lineTotal;
     return Math.max(1, parseInt(it.qty || 1, 10));
   });
   const sum = weights.reduce((a, b) => a + b, 0) || 1;
-  const taxable = r2(total / (1 + pct / 100));
   let left = taxable;
   const lines = items.map((it, i) => {
     const qty = Math.max(1, parseInt(it.qty || 1, 10));
@@ -85,16 +110,15 @@ export function draftInvoice(order, client, fabrics, pricing, settings) {
     return { ...lineFor(it), qty, rate: r2(share / qty) };
   });
   if (!lines.length) lines.push({ desc: 'Bespoke tailoring', hsn: '6203', qty: 1, rate: taxable });
-  const stateCode = stateForCity(client.city, client.address);
-  return {
-    date: '',
-    buyer: { name: client.name || '', address: client.address || '', gstin: '' },
-    placeOfSupply: stateCode,
-    gstPct: pct,
-    lines,
-    notes: '',
-    orderTotal: total
-  };
+  return { ...base, lines };
+}
+
+// "Discount (10% off)", "Discount (agreed price)", or just "Discount".
+export function discountLabel(d) {
+  if (!d) return 'Discount';
+  const l = String(d.label || '').trim();
+  const why = /^agreed price/i.test(l) ? 'agreed price' : /^discount$/i.test(l) ? '' : l;
+  return `Discount${why ? ` (${why})` : ''}`;
 }
 
 // Work out every figure on the invoice from its lines.
@@ -103,15 +127,25 @@ export function draftInvoice(order, client, fabrics, pricing, settings) {
 export function invoiceSums(inv, sellerStateCode) {
   const pct = +inv.gstPct || 0;
   const inter = !!inv.placeOfSupply && inv.placeOfSupply !== (sellerStateCode || '30');
-  const lines = (inv.lines || []).map(l => {
+  const base = (inv.lines || []).map(l => {
     const qty = +l.qty || 0, rate = r2(+l.rate || 0);
-    const amount = r2(qty * rate);
-    const tax = r2(amount * pct / 100);
-    return { ...l, qty, rate, amount, tax, cgst: inter ? 0 : r2(tax / 2), sgst: inter ? 0 : r2(tax - r2(tax / 2)) };
+    return { ...l, qty, rate, amount: r2(qty * rate) };
   });
-  const subtotal = r2(lines.reduce((s, l) => s + l.amount, 0));
+  const subtotal = r2(base.reduce((s, l) => s + l.amount, 0));
+  // A discount (before GST) comes off the total value; each line carries its
+  // share of it, so GST is charged on what the client actually pays.
+  const discount = r2(Math.max(0, Math.min(+((inv.discount || {}).amount) || 0, subtotal)));
+  let left = discount;
+  const lines = base.map((l, i) => {
+    const disc = i === base.length - 1 ? left : r2(subtotal ? discount * l.amount / subtotal : 0);
+    left = r2(left - disc);
+    const taxable = r2(l.amount - disc);
+    const tax = r2(taxable * pct / 100);
+    return { ...l, disc, taxable, tax, cgst: inter ? 0 : r2(tax / 2), sgst: inter ? 0 : r2(tax - r2(tax / 2)) };
+  });
+  const taxable = r2(subtotal - discount);
   const tax = r2(lines.reduce((s, l) => s + l.tax, 0));
-  let total = r2(subtotal + tax);
+  let total = r2(taxable + tax);
   // When the agreed value doesn't split into paise exactly, a few paise of
   // rounding make the invoice come to exactly what the client agreed.
   let roundOff = 0;
@@ -120,7 +154,7 @@ export function invoiceSums(inv, sellerStateCode) {
     total = r2(total + roundOff);
   }
   return {
-    inter, pct, lines, subtotal, tax, roundOff, total,
+    inter, pct, lines, subtotal, discount, taxable, tax, roundOff, total,
     igst: inter ? tax : 0,
     cgst: inter ? 0 : r2(lines.reduce((s, l) => s + l.cgst, 0)),
     sgst: inter ? 0 : r2(lines.reduce((s, l) => s + l.sgst, 0))
@@ -191,12 +225,11 @@ function proformaDesc(item, fabric) {
   return [base, [tierLabel(item.tier), cloth].filter(Boolean).join(', ')].filter(Boolean).join(' — ');
 }
 export function draftProforma(quote, priced, client, fabrics, pricing, number) {
-  const d = draftInvoice({ total: priced.total, items: quote.items, gstPct: priced.gstPct }, client, fabrics, pricing, { gstPct: priced.gstPct });
+  const discounted = priced.adjusted && priced.discount > 0;
+  const d = draftInvoice({ total: priced.total, items: quote.items, gstPct: priced.gstPct,
+    discount: discounted ? { amount: priced.discount, label: priced.adjustLabel, note: priced.adjustNote, exact: true } : null }, client, fabrics, pricing, { gstPct: priced.gstPct });
   (quote.items || []).forEach((it, i) => { if (d.lines[i]) d.lines[i].desc = proformaDesc(it, fabrics.find(f => f.id === it.fabricId)); });
-  const save = priced.adjusted && priced.discount > 0
-    ? `Special price: ₹${money(priced.subtotal).replace(/\.00$/, '')} before GST, against the list price of ₹${money(priced.listSubtotal).replace(/\.00$/, '')}. `
-    : '';
-  return { ...d, number, notes: `${save}50% to begin, 30% at the trial, 20% on delivery. Includes fittings at home and delivery.` };
+  return { ...d, number, notes: 'Payment terms: 50% to begin, 30% at the trial, 20% on delivery. Includes fittings at home and delivery.' };
 }
 // PI-YYMMDD-XXXX: the date and a short code from the quote, so the same quote
 // on the same day keeps the same number.

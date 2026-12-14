@@ -3,7 +3,7 @@ import { useApp, Icon, Field, Sheet, Empty, Chips } from './kit.jsx';
 import * as S from '../data/store.js';
 import { useStore } from '../data/store.js';
 import { can } from '../data/catalog.js';
-import { STATES, draftInvoice, invoiceSums, invoiceProblems, money, placeLabel, dmy, r2, draftProforma, proformaNumber } from '../data/invoice.js';
+import { STATES, draftInvoice, invoiceSums, invoiceProblems, money, placeLabel, dmy, r2, draftProforma, proformaNumber, discountLabel } from '../data/invoice.js';
 import { today, inr, fmtDate, addDays } from '../data/util.js';
 
 const sellerState = st => ((st && st.seller && st.seller.gstin) || '').slice(0, 2) || (st && st.seller && st.seller.stateCode) || '30';
@@ -106,7 +106,8 @@ export function IssueInvoiceSheet({ orderId }) {
   const issue = async () => {
     setBusy(true); setErr('');
     const data = { buyer: { ...d.buyer, name: d.buyer.name.trim(), gstin: d.buyer.gstin.trim().toUpperCase() }, placeOfSupply: d.placeOfSupply, gstPct: d.gstPct,
-      lines: sums.lines.map(l => ({ desc: String(l.desc).trim(), hsn: String(l.hsn).trim(), qty: l.qty, rate: l.rate })), notes: d.notes.trim(), orderTotal: +o.total || 0 };
+      lines: sums.lines.map(l => ({ desc: String(l.desc).trim(), hsn: String(l.hsn).trim(), qty: l.qty, rate: l.rate })), notes: d.notes.trim(), orderTotal: +o.total || 0,
+      discount: sums.discount > 0 ? { amount: sums.discount, label: (d.discount && d.discount.label) || 'Discount', note: (d.discount && d.discount.note) || '' } : null };
     try {
       const inv = await S.issueInvoice(o.id, d.date, data, sums.total);
       setDone(inv);
@@ -161,9 +162,16 @@ export function IssueInvoiceSheet({ orderId }) {
           </div>
         ))}
         <button className="btn small ghost" style={{ alignSelf: 'flex-start' }} onClick={() => up('lines', [...d.lines, { desc: '', hsn: '6203', qty: 1, rate: '' }])}><Icon n="plus" />Add a line</button>
+        <Field label="Discount before GST (₹)" hint="Shown on the invoice after the total value, before GST. Leave blank for none.">
+          <input id="inv-disc" inputMode="decimal" value={d.discount ? d.discount.amount : ''} onChange={e => {
+            const v = e.target.value.replace(/[^\d.]/g, '');
+            setD(x => ({ ...x, discount: v ? { label: 'Discount', note: '', ...(x.discount || {}), amount: v } : null }));
+          }} />
+        </Field>
 
         <dl className="kv num">
-          <dt>Sub total</dt><dd>₹{money(sums.subtotal)}</dd>
+          <dt>Total value</dt><dd>₹{money(sums.subtotal)}</dd>
+          {sums.discount > 0 && <><dt>{discountLabel(d.discount)}</dt><dd>−₹{money(sums.discount)}</dd><dt>Taxable value</dt><dd>₹{money(sums.taxable)}</dd></>}
           {sums.inter ? <><dt>IGST {sums.pct}%</dt><dd>₹{money(sums.igst)}</dd></>
             : <><dt>CGST {sums.pct / 2}%</dt><dd>₹{money(sums.cgst)}</dd><dt>SGST {sums.pct / 2}%</dt><dd>₹{money(sums.sgst)}</dd></>}
           {sums.roundOff ? <><dt>Rounding</dt><dd>₹{money(sums.roundOff)}</dd></> : null}
@@ -286,7 +294,7 @@ async function exportRegister(list, s, m) {
     sums.lines.forEach((l, k) => rows.push({
       'Invoice no.': i.number, 'Invoice date': dmy(i.date), Status: i.status === 'cancelled' ? 'Cancelled' : 'Issued', Order: o.number || i.data.orderNumber || '',
       Client: i.data.buyer.name, 'Client GSTIN': i.data.buyer.gstin || '', 'Place of supply': placeLabel(i.data.placeOfSupply),
-      Line: k + 1, Item: l.desc, 'HSN/SAC': l.hsn, Qty: l.qty, Rate: l.rate, 'Taxable value': l.amount, 'GST %': sums.pct,
+      Line: k + 1, Item: l.desc, 'HSN/SAC': l.hsn, Qty: l.qty, Rate: l.rate, Amount: l.amount, Discount: l.disc, 'Taxable value': l.taxable, 'GST %': sums.pct,
       IGST: sums.inter ? l.tax : 0, CGST: sums.inter ? 0 : l.cgst, SGST: sums.inter ? 0 : l.sgst,
       'Invoice total': k === 0 ? sums.total : '', 'Cancel reason': k === 0 && i.status === 'cancelled' ? i.cancelReason || '' : ''
     }));
@@ -295,12 +303,12 @@ async function exportRegister(list, s, m) {
   const add = k => r2(live.reduce((t, x) => t + x[k], 0));
   const summary = [
     { Item: 'Invoices issued', Value: live.length }, { Item: 'Cancelled', Value: list.length - live.length },
-    { Item: 'Taxable value', Value: add('subtotal') }, { Item: 'IGST', Value: add('igst') }, { Item: 'CGST', Value: add('cgst') }, { Item: 'SGST', Value: add('sgst') },
+    { Item: 'Total value', Value: add('subtotal') }, { Item: 'Discount', Value: add('discount') }, { Item: 'Taxable value', Value: add('taxable') }, { Item: 'IGST', Value: add('igst') }, { Item: 'CGST', Value: add('cgst') }, { Item: 'SGST', Value: add('sgst') },
     { Item: 'Total invoiced', Value: add('total') }
   ];
   const wb = XLSX.utils.book_new();
   const ws = XLSX.utils.json_to_sheet(rows);
-  ws['!cols'] = [12, 11, 9, 9, 24, 17, 18, 5, 26, 9, 5, 11, 13, 6, 10, 10, 10, 13, 18].map(w => ({ wch: w }));
+  ws['!cols'] = [12, 11, 9, 9, 24, 17, 18, 5, 26, 9, 5, 11, 11, 10, 13, 6, 10, 10, 10, 13, 18].map(w => ({ wch: w }));
   XLSX.utils.book_append_sheet(wb, ws, 'Invoices');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summary), 'Summary');
   XLSX.writeFile(wb, `T&R GST invoices ${monthName(m)}.xlsx`);
@@ -419,7 +427,8 @@ export function ProformaSheet({ quote, priced }) {
           </div>
         ))}
         <dl className="kv num">
-          <dt>Sub total</dt><dd>₹{money(sums.subtotal)}</dd>
+          <dt>Total value</dt><dd>₹{money(sums.subtotal)}</dd>
+          {sums.discount > 0 && <><dt>{discountLabel(d.discount)}</dt><dd>−₹{money(sums.discount)}</dd><dt>Taxable value</dt><dd>₹{money(sums.taxable)}</dd></>}
           {sums.inter ? <><dt>IGST {sums.pct}%</dt><dd>₹{money(sums.igst)}</dd></>
             : <><dt>CGST {sums.pct / 2}%</dt><dd>₹{money(sums.cgst)}</dd><dt>SGST {sums.pct / 2}%</dt><dd>₹{money(sums.sgst)}</dd></>}
           {sums.roundOff ? <><dt>Rounding</dt><dd>₹{money(sums.roundOff)}</dd></> : null}
