@@ -8,6 +8,7 @@ import { FollowRow } from './Today.jsx';
 import * as S from '../data/store.js';
 import { useStore } from '../data/store.js';
 import { can, stageLabel, sourceLabel, apptLabel, orderStatusLabel, STAGES } from '../data/catalog.js';
+import { priceQuote, applyAdjust } from '../data/pricing.js';
 import { today, fmtDate, fmtTime, inr, rel, diffDays } from '../data/util.js';
 
 export function Clients() {
@@ -162,11 +163,18 @@ export function ClientView({ id, startTab }) {
         })}</div> : <Empty title="No orders yet." />}
         {!tailor && quotes.length > 0 && <>
           <div className="eyebrow">Quotes</div>
-          <div className="list">{quotes.map(q => (
-            <button className="item" key={q.id} onClick={() => app.go('quote', { quoteId: q.id })}>
-              <div className="item-main"><div className="item-title">Quote of {fmtDate(q.createdAt)}</div><div className="item-sub">{q.items.length} garment{q.items.length > 1 ? 's' : ''} · {S.userName(q.by, s)}</div></div>
-            </button>
-          ))}</div>
+          <div className="list">{quotes.map(q => {
+            const pq = applyAdjust(priceQuote(q.items, s.fabrics, s.pricing), q.adjust);
+            return (
+              <div className="item" key={q.id}>
+                <div className="item-main press" role="button" tabIndex={0} onClick={() => app.go('quote', { quoteId: q.id })}>
+                  <div className="item-title">Quote of {fmtDate(q.createdAt)}{q.status === 'ordered' ? ' · ordered' : ''}</div>
+                  <div className="item-sub">{q.items.length} garment{q.items.length > 1 ? 's' : ''}{pq.complete && can(me, 'seePrices') ? ` · ${inr(pq.total)}${pq.adjusted ? ' after discount' : ''}` : ''} · {S.userName(q.by, s)}</div>
+                </div>
+                {can(me, 'seePrices') && <button className="btn small ghost" id={`cl-qedit-${q.id}`} onClick={() => app.go('quote', { quoteId: q.id })}><Icon n="edit" style={{ width: 16, height: 16 }} />Edit</button>}
+              </div>
+            );
+          })}</div>
         </>}
       </section>}
 

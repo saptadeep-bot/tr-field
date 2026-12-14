@@ -27,7 +27,11 @@ export function Quote() {
   const clients = S.visibleClients(me, s).filter(c => c.stage !== 'lost');
   const client = q.clientId ? S.clientById(q.clientId, s) : null;
   const owner = can(me, 'seeCosts');
-  const saved = s.quotes.some(x => x.id === q.id);
+  const stored = s.quotes.find(x => x.id === q.id);
+  const saved = !!stored;
+  // Editing a saved quote: anything changed since it was last saved?
+  const strip = x => JSON.stringify({ c: x.clientId, i: x.items, a: x.adjust || null });
+  const dirty = saved && strip(stored) !== strip(q);
 
   const addItem = item => setQ(x => ({ ...x, items: [...x.items, { id: uid('i'), qty: 1, ...item }] }));
   const setItem = (id, patch) => setQ(x => ({ ...x, items: x.items.map(i => (i.id === id ? { ...i, ...patch } : i)) }));
@@ -35,8 +39,8 @@ export function Quote() {
 
   const save = () => {
     S.saveQuote({ ...q, by: q.by || me.id });
-    if (client) { S.advanceStage(client.id, 'quoted'); S.log(client.id, `Quote saved — ${inr(priced.total)}.`); }
-    app.toast('Quote saved to ' + (client ? client.name : 'the client'));
+    if (client) { S.advanceStage(client.id, 'quoted'); S.log(client.id, saved ? `Quote of ${fmtDate(q.createdAt)} changed — now ${inr(priced.total)}.` : `Quote saved — ${inr(priced.total)}.`); }
+    app.toast(saved ? 'Changes saved' : 'Quote saved to ' + (client ? client.name : 'the client'));
   };
   // What the total covers: no cloth when every garment is stitched from the client's own fabric.
   const okL = priced.lines.filter(l => l.ok);
@@ -66,7 +70,9 @@ export function Quote() {
             <span>{client ? `${client.name} — ${client.city}` : 'No client yet — just pricing'}</span><Icon n="search" style={{ width: 16, height: 16, flex: 'none' }} />
           </button>
         </div>
-        {saved && <div className="tiny muted">Saved quote of {fmtDate(q.createdAt)}. Changes need saving again.</div>}
+        {saved && <div className="card" id="qt-editing" style={{ padding: '8px 12px' }}>
+          <span className="small"><b>Editing the quote of {fmtDate(q.createdAt)}.</b> Add, change or remove garments, change the discount, then {dirty ? <b style={{ color: 'var(--late)' }}>save the changes</b> : 'save'}.</span>
+        </div>}
       </header>
 
       {q.items.length === 0 ? (
@@ -93,7 +99,7 @@ export function Quote() {
         <div className="stack-s">
           <div className="acts">
             <button className="btn ghost" onClick={copyText}>Copy for WhatsApp</button>
-            <button className="btn ghost" disabled={!client} onClick={save}>Save quote</button>
+            <button className={dirty ? 'btn primary' : 'btn ghost'} id="qt-save" disabled={!client || (saved && !dirty)} onClick={save}>{saved ? (dirty ? 'Save changes' : 'Saved') : 'Save quote'}</button>
           </div>
           <button className="btn ghost block" id="qt-proforma" disabled={!client || !priced.complete} onClick={() => {
             // Keep the quote on record with the proforma made from it.
