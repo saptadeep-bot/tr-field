@@ -11,7 +11,7 @@ import { can, PAY_STAGES, stageIndex, apptLabel } from './catalog.js';
 // is refreshed from the database regularly.
 import { LIVE } from '../config.js';
 // Invoice details for the preview build (the live app reads them from the database).
-const PREVIEW_INVOICE_SETTINGS = {
+export const PREVIEW_INVOICE_SETTINGS = {
   prefix: 'INV-', pad: 6, nextNumber: 149, gstPct: 5, terms: 'Due on Receipt', notes: 'Thanks for your business.',
   seller: { name: 'Turn & River Bespoke LLP', address: 'South Goa Goa 403713\nIndia', gstin: '30AAZFT1296L1ZI', state: 'Goa', stateCode: '30',
     phone: '9892659707', email: 'turnandriverbespoke@gmail.com', website: 'www.turnandriverbespoke.com' }

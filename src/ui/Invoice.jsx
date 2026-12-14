@@ -3,8 +3,8 @@ import { useApp, Icon, Field, Sheet, Empty, Chips } from './kit.jsx';
 import * as S from '../data/store.js';
 import { useStore } from '../data/store.js';
 import { can } from '../data/catalog.js';
-import { STATES, draftInvoice, invoiceSums, invoiceProblems, money, placeLabel, dmy, r2 } from '../data/invoice.js';
-import { today, inr, fmtDate } from '../data/util.js';
+import { STATES, draftInvoice, invoiceSums, invoiceProblems, money, placeLabel, dmy, r2, draftProforma, proformaNumber } from '../data/invoice.js';
+import { today, inr, fmtDate, addDays } from '../data/util.js';
 
 const sellerState = st => ((st && st.seller && st.seller.gstin) || '').slice(0, 2) || (st && st.seller && st.seller.stateCode) || '30';
 
@@ -350,6 +350,83 @@ function InvoiceSettingsSheet() {
         </div>
         <p className="tiny muted" style={{ margin: 0 }}>The next invoice will be <b>{preview}</b>. Numbers only ever move forward; the database refuses a number already used.</p>
         {err && <p className="small" id="is-err" style={{ color: 'var(--late)', margin: 0 }}>{err}</p>}
+      </div>
+    </Sheet>
+  );
+}
+
+// ---------- proforma invoice from a quote ----------
+// For a client who wants a formal quote before he confirms. Nothing is
+// recorded as a tax invoice and no number is used up; the PDF is made from the
+// quote as it stands. To change a price, change the quote.
+export function ProformaSheet({ quote, priced }) {
+  const app = useApp();
+  const s = useStore();
+  const c = S.clientById(quote.clientId, s);
+  const st = s.invoiceSettings || S.PREVIEW_INVOICE_SETTINGS;
+  const [d, setD] = useState(() => {
+    const date = today();
+    return { ...draftProforma(quote, priced, c, s.fabrics, s.pricing, proformaNumber(quote, date)), date, validUntil: addDays(date, 15) };
+  });
+  const [busy, setBusy] = useState('');
+  if (!c) return null;
+  const sums = invoiceSums(d, sellerState(st));
+  const problems = invoiceProblems(d);
+  const up = (k, v) => setD(x => ({ ...x, [k]: v }));
+  const upBuyer = (k, v) => setD(x => ({ ...x, buyer: { ...x.buyer, [k]: v } }));
+  const upLine = (i, k, v) => setD(x => ({ ...x, lines: x.lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)) }));
+  const make = async how => {
+    setBusy(how);
+    try {
+      const m = await import('../data/invoicePdf.js');
+      const data = { ...d, number: proformaNumber(quote, d.date), seller: st.seller, terms: '50% advance to confirm', buyer: { ...d.buyer, gstin: d.buyer.gstin.trim().toUpperCase() } };
+      const blob = m.invoiceBlob(data, { kind: 'proforma' });
+      const name = m.invoiceFileName(data);
+      let r = 'downloaded';
+      const file = new File([blob], name, { type: 'application/pdf' });
+      if (how === 'share' && navigator.canShare && navigator.canShare({ files: [file] })) {
+        try { await navigator.share({ files: [file], title: `Proforma invoice ${data.number}` }); r = 'shared'; }
+        catch (e) { r = e && e.name === 'AbortError' ? 'cancelled' : 'download'; }
+      }
+      if (r === 'downloaded' || r === 'download') { download(blob, name); app.toast('Saved to your downloads'); }
+      if (r !== 'cancelled') S.log(c.id, `Proforma invoice ${data.number} made — ${inr(sums.total)}.`);
+    } catch (e) { console.error(e); app.toast("Couldn't make the PDF"); }
+    setBusy('');
+  };
+  return (
+    <Sheet eyebrow={c.name} title="Proforma invoice"
+      foot={<><button className="btn ghost" id="pi-dl" disabled={!!busy || problems.length > 0} onClick={() => make('dl')}>{busy === 'dl' ? 'Making…' : 'Download'}</button><button className="btn primary" id="pi-share" disabled={!!busy || problems.length > 0} onClick={() => make('share')}>{busy === 'share' ? 'Making…' : `Send the PDF · ${inr(sums.total)}`}</button></>}>
+      <div className="form">
+        <p className="small muted" style={{ margin: 0 }}>Made from this quote, for {c.name.split(' ')[0]} to see before he confirms. It is not a tax invoice and uses no invoice number; the GST invoice comes when the order is confirmed.</p>
+        <div className="grid2">
+          <Field label="Date"><input id="pi-date" type="date" value={d.date} onChange={e => up('date', e.target.value)} /></Field>
+          <Field label="Valid until"><input id="pi-valid" type="date" value={d.validUntil} onChange={e => up('validUntil', e.target.value)} /></Field>
+        </div>
+        <Field label="Place of supply">
+          <select id="pi-pos" value={d.placeOfSupply} onChange={e => up('placeOfSupply', e.target.value)}>
+            <option value="" disabled>Choose the state</option>
+            {STATES.map(x => <option key={x.code} value={x.code}>{x.name} ({x.code})</option>)}
+          </select>
+        </Field>
+        <div className="eyebrow">Bill to</div>
+        <Field label="Name as it should print"><input id="pi-name" value={d.buyer.name} onChange={e => upBuyer('name', e.target.value)} /></Field>
+        <Field label="Address"><textarea id="pi-addr" value={d.buyer.address} onChange={e => upBuyer('address', e.target.value)} style={{ minHeight: 56 }} /></Field>
+        <Field label="Client's GSTIN" hint="Only if he is billing a business."><input id="pi-gstin" value={d.buyer.gstin} onChange={e => upBuyer('gstin', e.target.value.toUpperCase())} maxLength={15} /></Field>
+        <div className="eyebrow">Items</div>
+        {d.lines.map((l, i) => (
+          <div key={i} className="card" style={{ padding: 12 }}>
+            <Field label={`Item ${i + 1} · ${l.qty} × ₹${money(l.rate)} before GST`}><textarea id={`pi-desc-${i}`} value={l.desc} onChange={e => upLine(i, 'desc', e.target.value)} style={{ minHeight: 44 }} /></Field>
+          </div>
+        ))}
+        <dl className="kv num">
+          <dt>Sub total</dt><dd>₹{money(sums.subtotal)}</dd>
+          {sums.inter ? <><dt>IGST {sums.pct}%</dt><dd>₹{money(sums.igst)}</dd></>
+            : <><dt>CGST {sums.pct / 2}%</dt><dd>₹{money(sums.cgst)}</dd><dt>SGST {sums.pct / 2}%</dt><dd>₹{money(sums.sgst)}</dd></>}
+          {sums.roundOff ? <><dt>Rounding</dt><dd>₹{money(sums.roundOff)}</dd></> : null}
+          <dt><b>Total</b></dt><dd><b>₹{money(sums.total)}</b></dd>
+        </dl>
+        <Field label="Notes on the proforma"><textarea id="pi-notes" value={d.notes} onChange={e => up('notes', e.target.value)} style={{ minHeight: 56 }} /></Field>
+        {problems.length > 0 && <p className="small" style={{ color: 'var(--late)', margin: 0 }}>Still needed: {problems.join(', ')}.</p>}
       </div>
     </Sheet>
   );

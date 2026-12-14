@@ -1,7 +1,7 @@
 // GST tax invoices: the draft the app proposes for an order, and the sums.
 // The layout follows the Zoho Books invoices Turn & River issued up to
 // INV-000148, so the series carries on looking the same.
-import { garment, priceQuote, OWN } from './pricing.js';
+import { garment, priceQuote, OWN, CUSTOM, tierLabel, customCloth } from './pricing.js';
 
 // GST state codes, for "Place of supply".
 export const STATES = [
@@ -179,3 +179,28 @@ export function invoiceProblems(inv) {
   return p;
 }
 
+
+// ---------- proforma invoice from a quote ----------
+// The lines come from the quote; the cloth and construction are named so the
+// client sees what he is paying for. Prices can only change in the quote.
+function proformaDesc(item, fabric) {
+  const base = lineFor(item).desc;
+  const cloth = item.fabricId === CUSTOM ? customCloth(item.custom || {})
+    : item.fabricId === OWN ? ''
+    : fabric ? [fabric.mill && fabric.mill !== '—' ? fabric.mill : '', fabric.design, fabric.house ? `(${fabric.house})` : ''].filter(Boolean).join(' ') : '';
+  return [base, [tierLabel(item.tier), cloth].filter(Boolean).join(', ')].filter(Boolean).join(' — ');
+}
+export function draftProforma(quote, priced, client, fabrics, pricing, number) {
+  const d = draftInvoice({ total: priced.total, items: quote.items, gstPct: priced.gstPct }, client, fabrics, pricing, { gstPct: priced.gstPct });
+  (quote.items || []).forEach((it, i) => { if (d.lines[i]) d.lines[i].desc = proformaDesc(it, fabrics.find(f => f.id === it.fabricId)); });
+  const save = priced.adjusted && priced.discount > 0
+    ? `Special price: ₹${money(priced.subtotal).replace(/\.00$/, '')} before GST, against the list price of ₹${money(priced.listSubtotal).replace(/\.00$/, '')}. `
+    : '';
+  return { ...d, number, notes: `${save}50% to begin, 30% at the trial, 20% on delivery. Includes fittings at home and delivery.` };
+}
+// PI-YYMMDD-XXXX: the date and a short code from the quote, so the same quote
+// on the same day keeps the same number.
+export function proformaNumber(quote, date) {
+  const code = String(quote.id || '').replace(/[^a-z0-9]/gi, '').slice(-4).toUpperCase() || 'Q';
+  return `PI-${String(date).replace(/-/g, '').slice(2)}-${code}`;
+}

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp, Icon, Empty, Sheet, Field, Chips, Opt } from './kit.jsx';
 import * as S from '../data/store.js';
-import { IssueInvoiceSheet } from './Invoice.jsx';
+import { IssueInvoiceSheet, ProformaSheet } from './Invoice.jsx';
 import { useStore } from '../data/store.js';
 import { can, PAY_METHODS, stageLabel, SCHEDULE, scheduleFrom } from '../data/catalog.js';
 import { GARMENTS, garment, tierLabel, priceLine, priceQuote, character, OWN, OWN_LABEL, CUSTOM, customCloth, applyAdjust } from '../data/pricing.js';
@@ -95,6 +95,12 @@ export function Quote() {
             <button className="btn ghost" onClick={copyText}>Copy for WhatsApp</button>
             <button className="btn ghost" disabled={!client} onClick={save}>Save quote</button>
           </div>
+          <button className="btn ghost block" id="qt-proforma" disabled={!client || !priced.complete} onClick={() => {
+            // Keep the quote on record with the proforma made from it.
+            S.saveQuote({ ...q, by: q.by || me.id });
+            if (client) S.advanceStage(client.id, 'quoted');
+            app.open(<ProformaSheet quote={q} priced={priced} />);
+          }}>Proforma invoice (PDF)</button>
           <button className="btn primary block" disabled={!client || !priced.complete} onClick={() => { S.saveQuote({ ...q, by: q.by || me.id, status: 'ordered' }); app.open(<OrderSheet clientId={q.clientId} items={q.items} adjust={q.adjust} total={priced.total} onDone={() => { draft = null; setQ(blank()); }} />); }}>Confirm as an order</button>
           {!client && <div className="tiny muted" style={{ textAlign: 'center' }}>Choose the client to save the quote or confirm the order.</div>}
         </div>

@@ -22,12 +22,15 @@ function vline(doc, x, y1, y2) { doc.line(x, y1, x, y2); }
 
 // inv: the stored invoice data (number, date, seller, buyer, placeOfSupply,
 // gstPct, lines, terms, notes). paid: money received on the order so far.
-export function invoicePdf(inv, { paid = 0, cancelled = false, reason = '' } = {}) {
+// kind 'proforma': a proforma invoice from a quote — not a tax invoice, no
+// payment lines, with the date it is valid until.
+export function invoicePdf(inv, { paid = 0, cancelled = false, reason = '', kind = 'tax' } = {}) {
+  const pro = kind === 'proforma';
   const doc = new jsPDF({ unit: 'pt', format: 'a4', compress: true });
   setup(doc);
   const seller = inv.seller || {};
   const sums = invoiceSums(inv, (seller.gstin || '').slice(0, 2) || seller.stateCode);
-  doc.setProperties({ title: `${inv.number} ${inv.buyer.name}`, subject: 'Tax invoice', author: seller.name || '', creator: 'Turn & River Field' });
+  doc.setProperties({ title: `${inv.number} ${inv.buyer.name}`, subject: pro ? 'Proforma invoice' : 'Tax invoice', author: seller.name || '', creator: 'Turn & River Field' });
 
   let page = 1;
   const frame = () => {
@@ -44,12 +47,14 @@ export function invoicePdf(inv, { paid = 0, cancelled = false, reason = '' } = {
     .map(x => (x || '').trim()).filter(Boolean);
   sl.forEach((t, i) => doc.text(t, 190, 76 + i * 9.3));
   const headBottom = Math.max(128, 76 + (sl.length - 1) * 9.3 + 7);
-  font(doc, 'normal', 22); doc.text('TAX INVOICE', 560.7, headBottom - 9.5, { align: 'right' });
+  font(doc, 'normal', pro ? 19 : 22); doc.text(pro ? 'PROFORMA INVOICE' : 'TAX INVOICE', 560.7, headBottom - 9.5, { align: 'right' });
   hline(doc, headBottom);
 
   // ---- invoice details and place of supply
   let y = headBottom + 9;
-  const meta = [['Invoice Number', inv.number], ['Invoice Date', dmy(inv.date)], ['Terms', inv.terms || 'Due on Receipt'], ['Due Date', dmy(inv.date)]];
+  const meta = pro
+    ? [['Proforma Number', inv.number], ['Date', dmy(inv.date)], ['Valid Until', dmy(inv.validUntil)], ['Terms', inv.terms || '50% advance to confirm']]
+    : [['Invoice Number', inv.number], ['Invoice Date', dmy(inv.date)], ['Terms', inv.terms || 'Due on Receipt'], ['Due Date', dmy(inv.date)]];
   if (inv.orderNumber) meta.push(['Order', inv.orderNumber]);
   meta.forEach(([k, v], i) => {
     font(doc, 'normal', 7.5, SOFT); doc.text(k, 44, y + i * 11);
@@ -147,10 +152,10 @@ export function invoicePdf(inv, { paid = 0, cancelled = false, reason = '' } = {
   else { row(`CGST${sums.pct / 2} (${sums.pct / 2}%)`, money(sums.cgst)); row(`SGST${sums.pct / 2} (${sums.pct / 2}%)`, money(sums.sgst)); }
   if (sums.roundOff) row('Rounding', money(sums.roundOff));
   row('Total', '₹' + money(sums.total), 'bold');
-  const paidNow = Math.min(+paid || 0, sums.total);
+  const paidNow = pro ? 0 : Math.min(+paid || 0, sums.total);
   if (paidNow > 0) row('Payment Made', `(-) ${money(paidNow)}`, 'normal', 7.5, RED);
   ty += 1;
-  row('Balance Due', '₹' + money(Math.max(0, sums.total - paidNow)), 'bold', 9.5);
+  row(pro ? 'Amount Payable' : 'Balance Due', '₹' + money(Math.max(0, sums.total - paidNow)), 'bold', 9.5);
   const sumBottom = ty - 5;
   hline(doc, sumBottom, boxL, R);
   vline(doc, boxL, sumTop, sumBottom + 72);
@@ -169,7 +174,11 @@ export function invoicePdf(inv, { paid = 0, cancelled = false, reason = '' } = {
     doc.splitTextToSize(inv.notes, boxL - 52).forEach((t, i) => doc.text(t, 45, ly + 10 + i * 9.5));
   }
 
-  if (cancelled) {
+  if (pro) {
+    font(doc, 'normal', 7, SOFT);
+    doc.text('This is a proforma invoice, not a tax invoice. A GST tax invoice is issued when the order is confirmed.', 44, BOTTOM - 10);
+  }
+    if (cancelled) {
     doc.setTextColor(...RED); doc.setFont('Ubuntu', 'bold'); doc.setFontSize(64);
     doc.setGState && doc.setGState(new doc.GState({ opacity: 0.18 }));
     doc.text('CANCELLED', 150, 600, { angle: 30 });
