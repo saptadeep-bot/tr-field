@@ -75,9 +75,13 @@ export function invoicePdf(inv, { paid = 0, cancelled = false, reason = '', kind
   font(doc, 'bold', 9); doc.text(inv.buyer.name || '', 44, y);
   font(doc, 'normal', 7.5);
   const addr = [...String(inv.buyer.address || '').split('\n').flatMap(t => doc.splitTextToSize(t.trim(), 480)).filter(Boolean), 'India'];
-  if (inv.buyer.gstin) addr.push(`GSTIN ${inv.buyer.gstin.toUpperCase()}`);
   addr.forEach((t, i) => doc.text(t, 44, y + 11.5 + i * 10.5));
-  y = y + 11.5 + (addr.length - 1) * 10.5 + 10;
+  y = y + 11.5 + (addr.length - 1) * 10.5;
+  if (inv.buyer.gstin) {
+    y += 11;
+    font(doc, 'bold', 7.5); doc.text(`GSTIN: ${inv.buyer.gstin.toUpperCase()}`, 44, y);
+  }
+  y += 10;
 
   // ---- item table
   const inter = sums.inter;

@@ -5,6 +5,7 @@ import * as S from '../data/store.js';
 import { useStore } from '../data/store.js';
 import { SOURCES, CITIES, APPT_TYPES, OCCASIONS, BUDGETS, LOST_REASONS, PAY_METHODS, PAY_STAGES, ALL_STAGES, ROLES, can, stageLabel, apptLabel } from '../data/catalog.js';
 import { today, addDays, inr, fmtDate, fmtTime, digits } from '../data/util.js';
+import { validGstin, stateByCode } from '../data/invoice.js';
 
 function reps(s, city) {
   return s.users.filter(u => u.active !== false && ['rep', 'owner'].includes(u.role) && (!city || u.city === city || u.role === 'owner'));
@@ -18,11 +19,13 @@ export function NewClientSheet() {
   const [v, setV] = useState(() => readDraft('newClient') || { name: '', phone: '', email: '', city: me.city, address: '', source: 'whatsapp', sourceDetail: '', occasion: '', eventDate: '', budget: '', notes: '', assignedTo: me.role === 'rep' ? me.id : '', book: true, date: addDays(today(), 1), time: '11:00' });
   const up = (k, val) => setV(x => ({ ...x, [k]: val }));
   useDraft('newClient', '', v);
-  const ok = v.name.trim() && v.phone.trim() && v.city; // the city decides which market and reps the client belongs to
+  const gstOk = !String(v.gstin || '').trim() || validGstin(v.gstin);
+  const ok = v.name.trim() && v.phone.trim() && v.city && gstOk; // the city decides which market and reps the client belongs to
   const submit = () => {
     if (!ok) return;
     const stage = v.book ? 'booked' : 'new';
-    const id = S.addClient({ name: v.name.trim(), phone: v.phone.trim(), email: v.email, city: v.city, address: v.address, source: v.source, sourceDetail: v.sourceDetail, occasion: v.occasion, eventDate: v.eventDate, budget: v.budget, notes: v.notes, assignedTo: v.assignedTo, stage });
+    const id = S.addClient({ name: v.name.trim(), phone: v.phone.trim(), email: v.email, city: v.city, address: v.address, source: v.source, sourceDetail: v.sourceDetail, occasion: v.occasion, eventDate: v.eventDate, budget: v.budget, notes: v.notes, assignedTo: v.assignedTo, stage,
+      ...(v.company || v.gstin ? { company: (v.company || '').trim(), gstin: (v.gstin || '').trim().toUpperCase() } : {}) });
     if (v.book) S.addAppointment({ clientId: id, type: 'consult', date: v.date, time: v.time, assignedTo: v.assignedTo || me.id });
     app.close(); app.toast(v.book ? 'Client added and consultation booked' : 'Client added');
     app.push({ view: 'client', id });
@@ -43,6 +46,9 @@ export function NewClientSheet() {
         <span className="hint tiny muted" style={{ marginTop: -8 }}>TeleCRM leads arrive by themselves once marked Appointment Taken.</span>
         {['referral', 'other', 'walkin'].includes(v.source) && <Field label={v.source === 'referral' ? 'Referred by' : 'Detail'}><input id="nc-sd" value={v.sourceDetail} onChange={e => up('sourceDetail', e.target.value)} /></Field>}
         <Field label="Address for the visit"><textarea id="nc-addr" value={v.address} onChange={e => up('address', e.target.value)} style={{ minHeight: 64 }} /></Field>
+        {can(me, 'seePrices') && (v.corporate || v.company || v.gstin
+          ? <CompanyFields v={v} up={up} prefix="nc" />
+          : <button type="button" className="link" id="nc-corp" style={{ alignSelf: 'flex-start' }} onClick={() => up('corporate', true)}>Corporate client? Add the company and GSTIN</button>)}
         <div className="grid2">
           <Field label="Occasion"><select id="nc-occ" value={v.occasion} onChange={e => up('occasion', e.target.value)}><option value="">—</option>{OCCASIONS.map(o => <option key={o}>{o}</option>)}</select></Field>
           <Field label="Event date"><input id="nc-ev" type="date" value={v.eventDate} onChange={e => up('eventDate', e.target.value)} /></Field>
@@ -64,7 +70,7 @@ export function NewClientSheet() {
 }
 
 // ---------- edit a client's details ----------
-const EDITABLE = [['name', 'Name'], ['phone', 'Phone'], ['email', 'Email'], ['city', 'City'], ['address', 'Address'], ['source', 'Came from'], ['sourceDetail', 'Source detail'], ['occasion', 'Occasion'], ['eventDate', 'Event date'], ['budget', 'Budget'], ['telecrmId', 'TeleCRM id'], ['notes', 'Notes']];
+const EDITABLE = [['name', 'Name'], ['phone', 'Phone'], ['email', 'Email'], ['city', 'City'], ['address', 'Address'], ['company', 'Company'], ['gstin', 'GSTIN'], ['source', 'Came from'], ['sourceDetail', 'Source detail'], ['occasion', 'Occasion'], ['eventDate', 'Event date'], ['budget', 'Budget'], ['telecrmId', 'TeleCRM id'], ['notes', 'Notes']];
 export function EditClientSheet({ clientId }) {
   const app = useApp();
   const s = useStore();
@@ -74,7 +80,8 @@ export function EditClientSheet({ clientId }) {
   const up = (k, val) => setV(x => ({ ...x, [k]: val }));
   useDraft('editClient', clientId, v);
   const changed = EDITABLE.filter(([k]) => String(v[k] || '').trim() !== String(c[k] || '').trim());
-  const ok = v.name.trim() && v.phone.trim() && changed.length > 0;
+  const gstOk = !String(v.gstin || '').trim() || validGstin(v.gstin);
+  const ok = v.name.trim() && v.phone.trim() && changed.length > 0 && gstOk;
   const save = () => {
     const patch = Object.fromEntries(changed.map(([k]) => [k, typeof v[k] === 'string' ? v[k].trim() : v[k]]));
     S.updateClient(clientId, patch);
@@ -93,6 +100,7 @@ export function EditClientSheet({ clientId }) {
         </div>
         <Field label="Email"><input id="ec-email" type="email" inputMode="email" value={v.email} onChange={e => up('email', e.target.value)} autoComplete="off" /></Field>
         <Field label="Address"><textarea id="ec-addr" value={v.address} onChange={e => up('address', e.target.value)} style={{ minHeight: 64 }} /></Field>
+        {can(me, 'seePrices') && <CompanyFields v={v} up={up} prefix="ec" />}
         <div className="grid2">
           <Field label="Occasion"><select id="ec-occ" value={v.occasion} onChange={e => up('occasion', e.target.value)}><option value="">—</option>{[...new Set([...OCCASIONS, v.occasion].filter(Boolean))].map(o => <option key={o}>{o}</option>)}</select></Field>
           <Field label="Event date"><input id="ec-ev" type="date" value={v.eventDate} onChange={e => up('eventDate', e.target.value)} /></Field>
@@ -416,5 +424,24 @@ export function DeleteClientSheet({ clientId }) {
       <p className="small" style={{ margin: 0 }}>This removes {c.name} from the app with {goes.join(', ')}. It can't be undone.</p>
       <p className="small muted" style={{ marginBottom: 0 }}>If he might come back one day, mark him lost instead: he stays on record and out of the way.</p>
     </Sheet>
+  );
+}
+
+// Company name and GSTIN for a corporate client: the proforma and the GST
+// invoice bill the company and print its GSTIN.
+function CompanyFields({ v, up, prefix }) {
+  const g = String(v.gstin || '').trim();
+  const bad = g && !validGstin(g);
+  const st = g.length >= 2 && validGstin(g) ? stateByCode(g.slice(0, 2)) : null;
+  return (
+    <div className="card" style={{ padding: 12 }}>
+      <div className="form">
+        <div className="eyebrow">Corporate client — billing</div>
+        <Field label="Company name as on its GST certificate"><input id={`${prefix}-company`} value={v.company || ''} onChange={e => up('company', e.target.value)} autoComplete="off" /></Field>
+        <Field label="Company GSTIN" hint={bad ? "That GSTIN doesn't check out — look for a mistyped character." : st ? `Registered in ${st.name}: invoices take ${st.name} as the place of supply.` : '15 characters, e.g. 27AAACT2727Q1ZW'}>
+          <input id={`${prefix}-gstin`} value={v.gstin || ''} maxLength={15} onChange={e => up('gstin', e.target.value.toUpperCase().replace(/\s/g, ''))} style={bad ? { borderColor: 'var(--late)' } : null} autoComplete="off" />
+        </Field>
+      </div>
+    </div>
   );
 }

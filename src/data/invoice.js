@@ -70,10 +70,14 @@ export function draftInvoice(order, client, fabrics, pricing, settings) {
   const items = (order.items || []).filter(Boolean);
   const pq = items.length ? priceQuote(items, fabrics || [], pricing || {}) : null;
   const taxable = r2(total / (1 + pct / 100));
-  const stateCode = stateForCity(client.city, client.address);
+  // A corporate client: bill the company, print its GSTIN, and take the place
+  // of supply from the GSTIN's state code (the rule for registered buyers).
+  const gstin = String(client.gstin || '').trim().toUpperCase();
+  const company = String(client.company || '').trim();
+  const stateCode = (validGstin(gstin) && stateByCode(gstin.slice(0, 2)) ? gstin.slice(0, 2) : '') || stateForCity(client.city, client.address);
   const base = {
     date: '',
-    buyer: { name: client.name || '', address: client.address || '', gstin: '' },
+    buyer: { name: company || client.name || '', address: [company && client.name ? `Attn: ${client.name}` : '', client.address || ''].filter(Boolean).join('\n'), gstin },
     placeOfSupply: stateCode,
     gstPct: pct,
     notes: '',
@@ -209,7 +213,7 @@ export function invoiceProblems(inv) {
     if (!(+l.qty > 0)) p.push(`a quantity on line ${i + 1}`);
     if (!(+l.rate > 0)) p.push(`a rate on line ${i + 1}`);
   });
-  if (inv.buyer.gstin && !/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(inv.buyer.gstin.trim().toUpperCase())) p.push('a valid GSTIN for the client (or leave it blank)');
+  if (inv.buyer.gstin && !validGstin(inv.buyer.gstin)) p.push('a valid GSTIN for the client (or leave it blank)');
   return p;
 }
 
@@ -236,4 +240,18 @@ export function draftProforma(quote, priced, client, fabrics, pricing, number) {
 export function proformaNumber(quote, date) {
   const code = String(quote.id || '').replace(/[^a-z0-9]/gi, '').slice(-4).toUpperCase() || 'Q';
   return `PI-${String(date).replace(/-/g, '').slice(2)}-${code}`;
+}
+
+// GSTIN: 2-digit state code, PAN, entity number, Z, and a check character.
+// The check character is verified too, so a mistyped digit is caught.
+const B36 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+export function validGstin(g) {
+  const v = String(g || '').trim().toUpperCase();
+  if (!/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(v)) return false;
+  let sum = 0;
+  for (let i = 0; i < 14; i++) {
+    const p = B36.indexOf(v[i]) * (i % 2 ? 2 : 1);
+    sum += Math.floor(p / 36) + (p % 36);
+  }
+  return B36[(36 - (sum % 36)) % 36] === v[14];
 }

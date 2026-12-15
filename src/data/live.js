@@ -16,7 +16,7 @@ const MAPS = {
   clients: [['id'], ['name'], ['phone'], ['email'], ['city'], ['address'], ['source'], ['sourceDetail', 'source_detail'],
     ['occasion'], ['eventDate', 'event_date', 'd'], ['budget'], ['assignedTo', 'assigned_to', 'u'], ['stage'],
     ['stageSince', 'stage_since', 'd'], ['lostReason', 'lost_reason'], ['followUpOn', 'follow_up_on', 'd'],
-    ['telecrmId', 'telecrm_id'], ['notes'], ['createdAt', 'created_at', 'd']],
+    ['telecrmId', 'telecrm_id'], ['notes'], ['createdAt', 'created_at', 'd'], ['company'], ['gstin']],
   appointments: [['id'], ['clientId', 'client_id'], ['type'], ['date', 'date', 'd'], ['time'], ['assignedTo', 'assigned_to', 'u'],
     ['status'], ['notes'], ['outcome']],
   orders: [['id'], ['number'], ['clientId', 'client_id'], ['createdAt', 'created_at', 'd'], ['status'], ['by', 'created_by', 'u'],
@@ -126,7 +126,7 @@ export async function loadAll(me) {
     setupMissing: owner ? await setupCheck() : [],
     me: me.id,
     users: profiles.map(p => fromRow('profiles', p)),
-    clients: clients.map(c => ({ phone: '', email: '', address: '', source: '', sourceDetail: '', occasion: '', eventDate: '', budget: '', assignedTo: '', stageSince: '', lostReason: '', telecrmId: '', notes: '', createdAt: '', ...fromRow('clients', c) })),
+    clients: clients.map(c => ({ phone: '', email: '', address: '', source: '', sourceDetail: '', occasion: '', eventDate: '', budget: '', assignedTo: '', stageSince: '', lostReason: '', telecrmId: '', notes: '', createdAt: '', company: '', gstin: '', ...fromRow('clients', c) })),
     appointments: appts.map(a => fromRow('appointments', a)),
     orders: orders.map(o => ({ total: null, gstPct: null, priceIncomplete: false, imported: false, by: '', ...fromRow('orders', o), items: o.items || [], dates: o.dates || {}, payments: payBy[o.id] || [], costs: orderCost[o.id] || { fabric: null, stitching: null, travel: null, other: 0, lines: {} } })),
     quotes: quotes.map(q => fromRow('quotes', q)),
@@ -162,7 +162,8 @@ export async function setupCheck() {
     ['5-notification-check.sql', 'who has notifications on', () => sb.rpc('team_push_status')],
     ['7-discounts.sql', 'discounts on quotes and orders', () => sb.from('orders').select('discount').limit(1)],
     ['7-discounts.sql', '', () => sb.from('quotes').select('adjust').limit(1)],
-    ['9-invoices.sql', 'GST invoices', () => sb.from('invoice_settings').select('id').limit(1)]
+    ['9-invoices.sql', 'GST invoices', () => sb.from('invoice_settings').select('id').limit(1)],
+    ['11-company-gstin.sql', 'company GSTIN', () => sb.from('clients').select('gstin').limit(1)]
   ];
   const res = await Promise.all(probes.map(([, , q]) => q().then(r => !r.error || !/(does not exist|schema cache|Could not find)/i.test(r.error.message || ''), () => true)));
   const out = [];
@@ -175,7 +176,7 @@ export async function setupCheck() {
 function check({ error }) { if (error) throw error; }
 // Columns added by later setup steps. If the step hasn't been run yet, the
 // row is saved without them rather than not at all.
-const OPTIONAL = { orders: ['discount'], quotes: ['adjust'] };
+const OPTIONAL = { orders: ['discount'], quotes: ['adjust'], clients: ['company', 'gstin'] };
 const missingColumn = e => e && (e.code === 'PGRST204' || e.code === '42703' || /column .* (does not exist|of .* in the schema cache)/i.test(e.message || ''));
 async function write(table, row, run) {
   let res = await run(row);

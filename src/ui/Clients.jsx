@@ -111,6 +111,7 @@ export function ClientView({ id, startTab }) {
           <dt>Occasion</dt><dd>{c.occasion || '—'}{c.eventDate ? ` · ${fmtDate(c.eventDate)} (${diffDays(c.eventDate, today())} days away)` : ''}</dd>
           {can(me, 'seePrices') && <><dt>Budget</dt><dd>{c.budget || '—'}</dd></>}
           {can(me, 'seeContact') && <><dt>Address</dt><dd>{c.address || '—'}</dd></>}
+          {can(me, 'seePrices') && (c.company || c.gstin) && <><dt>Company</dt><dd id="cl-company">{c.company || '—'}{c.gstin ? <><br /><span className="num small">GSTIN {c.gstin}</span></> : null}</dd></>}
           <dt>Came from</dt><dd>{sourceLabel(c.source)}{c.sourceDetail ? ` — ${c.sourceDetail}` : ''}</dd>
           <dt>Looked after by</dt><dd>{S.userName(c.assignedTo, s)}{can(me, 'assign') && <> · <button className="link" onClick={() => app.open(<AssignSheet clientId={id} />)}>{c.assignedTo ? 'Reassign' : 'Assign'}</button></>}</dd>
           <dt>Measurements</dt><dd>{form ? <button className="link" onClick={() => setTab('measure')}>Version {form.v}, {fmtDate(form.date)}</button> : 'Not taken yet'}</dd>
