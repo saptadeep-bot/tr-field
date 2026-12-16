@@ -26,13 +26,16 @@ function vline(doc, x, y1, y2) { doc.line(x, y1, x, y2); }
 // payment lines, with the date it is valid until.
 // payments: what the client has paid on the order so far ({ amount, date,
 // stage, method }), each printed on its own line before the balance due.
-export function invoicePdf(inv, { paid = 0, payments = null, cancelled = false, reason = '', kind = 'tax' } = {}) {
+// into: an existing PDF to add this invoice to, on new pages (for a month's
+// invoices in one file).
+export function invoicePdf(inv, { paid = 0, payments = null, cancelled = false, reason = '', kind = 'tax', into = null } = {}) {
   const pro = kind === 'proforma';
-  const doc = new jsPDF({ unit: 'pt', format: 'a4', compress: true });
-  setup(doc);
+  let doc = into;
+  if (doc) { if (doc.__used) doc.addPage(); doc.__used = true; doc.setLineWidth(0.6); doc.setDrawColor(...GREY); }
+  else { doc = new jsPDF({ unit: 'pt', format: 'a4', compress: true }); setup(doc); }
   const seller = inv.seller || {};
   const sums = invoiceSums(inv, (seller.gstin || '').slice(0, 2) || seller.stateCode);
-  doc.setProperties({ title: `${inv.number} ${inv.buyer.name}`, subject: pro ? 'Proforma invoice' : 'Tax invoice', author: seller.name || '', creator: 'Turn & River Field' });
+  if (!into) doc.setProperties({ title: `${inv.number} ${inv.buyer.name}`, subject: pro ? 'Proforma invoice' : 'Tax invoice', author: seller.name || '', creator: 'Turn & River Field' });
 
   let page = 1;
   const frame = () => {
@@ -214,3 +217,23 @@ export function invoiceFileName(inv) {
 }
 
 export function invoiceBlob(inv, opts) { return invoicePdf(inv, opts).output('blob'); }
+
+// A month's invoices: items = [{ inv, opts }] in number order.
+// One PDF with every invoice starting on a new page.
+export function monthPdf(items, title) {
+  const doc = new jsPDF({ unit: 'pt', format: 'a4', compress: true });
+  setup(doc);
+  doc.setProperties({ title, subject: 'Tax invoices', creator: 'Turn & River Field' });
+  items.forEach(({ inv, opts }) => invoicePdf(inv, { ...opts, into: doc }));
+  return doc.output('blob');
+}
+// …or a ZIP with one PDF per invoice, named by number.
+export async function monthZip(items) {
+  const { zipSync } = await import('fflate');
+  const files = {};
+  for (const { inv, opts } of items) {
+    const buf = invoicePdf(inv, opts).output('arraybuffer');
+    files[invoiceFileName(inv)] = [new Uint8Array(buf), { level: 0 }];
+  }
+  return new Blob([zipSync(files)], { type: 'application/zip' });
+}

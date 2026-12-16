@@ -12,7 +12,7 @@ const sellerState = st => ((st && st.seller && st.seller.gstin) || '').slice(0, 
 async function makePdf(inv, order) {
   const m = await import('../data/invoicePdf.js');
   // The advance and any other payments so far print on the invoice, with the balance left.
-  const blob = m.invoiceBlob(inv.data, { payments: order ? order.payments || [] : [], cancelled: inv.status === 'cancelled', reason: inv.cancelReason });
+  const blob = m.invoiceBlob(inv.data, { payments: order && inv.status !== 'cancelled' ? order.payments || [] : [], cancelled: inv.status === 'cancelled', reason: inv.cancelReason });
   return { blob, name: m.invoiceFileName(inv.data) };
 }
 function download(blob, name) {
@@ -244,6 +244,7 @@ export function InvoicesPage() {
   const st = s.invoiceSettings;
   const months = [...new Set((s.invoices || []).map(i => (i.date || '').slice(0, 7)))].sort().reverse();
   const [m, setM] = useState(months[0] || today().slice(0, 7));
+  const [busyAll, setBusyAll] = useState('');
   if (!st) {
     return <Empty title="Invoices aren't switched on yet.">{me.role === 'owner' ? <p className="small">Run 9-invoices.sql in Supabase → SQL Editor, then reopen the app.</p> : null}</Empty>;
   }
@@ -251,6 +252,23 @@ export function InvoicesPage() {
   const list = (s.invoices || []).filter(i => visible.has(i.clientId) && (i.date || '').startsWith(m)).sort((a, b) => b.seq - a.seq);
   const live = list.filter(i => i.status === 'issued');
   const todo = S.toInvoice(me, s);
+  // The whole month for the GST return: every invoice in number order,
+  // cancelled ones included and marked, each with its payments to date.
+  const allInvoices = async how => {
+    setBusyAll(how);
+    try {
+      const m2 = await import('../data/invoicePdf.js');
+      const items = [...list].sort((a, b) => a.seq - b.seq).map(i => {
+        const o = s.orders.find(x => x.id === i.orderId);
+        return { inv: i.data, opts: { payments: o && i.status !== 'cancelled' ? o.payments || [] : [], cancelled: i.status === 'cancelled', reason: i.cancelReason } };
+      });
+      const name = `T&R GST invoices ${monthName(m)}`;
+      if (how === 'pdf') download(m2.monthPdf(items, name), `${name}.pdf`);
+      else download(await m2.monthZip(items), `${name}.zip`);
+      app.toast(`${items.length} invoice${items.length > 1 ? 's' : ''} saved`);
+    } catch (e) { console.error(e); app.toast("Couldn't make the file"); }
+    setBusyAll('');
+  };
   const total = live.reduce((t, i) => t + i.total, 0);
   return (
     <div className="stack">
@@ -260,6 +278,8 @@ export function InvoicesPage() {
         {months.length > 1 && <Chips wrap value={m} onChange={setM} options={months.map(x => ({ key: x, label: monthName(x) }))} />}
         <div className="row wrap">
           <button className="btn ghost" id="inv-xl" disabled={!list.length} onClick={() => exportRegister(list, s, m).then(() => app.toast('Excel saved'), () => app.toast("Couldn't make the Excel"))}>Excel for {monthName(m)}</button>
+          <button className="btn ghost" id="inv-allpdf" disabled={!list.length || !!busyAll} onClick={() => allInvoices('pdf')}>{busyAll === 'pdf' ? 'Making…' : 'All invoices in one PDF'}</button>
+          <button className="btn ghost" id="inv-allzip" disabled={!list.length || !!busyAll} onClick={() => allInvoices('zip')}>{busyAll === 'zip' ? 'Making…' : 'All invoices as separate PDFs (ZIP)'}</button>
           {me.role === 'owner' && <button className="btn ghost" id="inv-settings" onClick={() => app.open(<InvoiceSettingsSheet />)}>Business details & numbering</button>}
         </div>
       </header>
