@@ -24,7 +24,9 @@ function vline(doc, x, y1, y2) { doc.line(x, y1, x, y2); }
 // gstPct, lines, terms, notes). paid: money received on the order so far.
 // kind 'proforma': a proforma invoice from a quote — not a tax invoice, no
 // payment lines, with the date it is valid until.
-export function invoicePdf(inv, { paid = 0, cancelled = false, reason = '', kind = 'tax' } = {}) {
+// payments: what the client has paid on the order so far ({ amount, date,
+// stage, method }), each printed on its own line before the balance due.
+export function invoicePdf(inv, { paid = 0, payments = null, cancelled = false, reason = '', kind = 'tax' } = {}) {
   const pro = kind === 'proforma';
   const doc = new jsPDF({ unit: 'pt', format: 'a4', compress: true });
   setup(doc);
@@ -165,8 +167,13 @@ export function invoicePdf(inv, { paid = 0, cancelled = false, reason = '', kind
   else { row(`CGST${sums.pct / 2} (${sums.pct / 2}%)`, money(sums.cgst)); row(`SGST${sums.pct / 2} (${sums.pct / 2}%)`, money(sums.sgst)); }
   if (sums.roundOff) row('Rounding', money(sums.roundOff));
   row('Total', '₹' + money(sums.total), 'bold');
-  const paidNow = pro ? 0 : Math.min(+paid || 0, sums.total);
-  if (paidNow > 0) row('Payment Made', `(-) ${money(paidNow)}`, 'normal', 7.5, RED);
+  const pays = pro ? [] : (payments || []).filter(p => +p.amount > 0).sort((a, b) => (a.date || '') < (b.date || '') ? -1 : 1);
+  const paidNow = pro ? 0 : Math.min(pays.length ? pays.reduce((t, p) => t + +p.amount, 0) : +paid || 0, sums.total);
+  const STAGE = { advance: 'Advance paid', trial: 'Paid at trial', delivery: 'Paid on delivery' };
+  if (pays.length && pays.length <= 4) {
+    pays.forEach(p => row([STAGE[p.stage] || 'Payment received', dmy(p.date), p.method].filter(Boolean).join(' · '), `(-) ${money(p.amount)}`, 'normal', 7.5, RED));
+    if (pays.length > 1) row('Total paid', `(-) ${money(paidNow)}`, 'normal', 7.5, RED);
+  } else if (paidNow > 0) row(pays.length ? `Payments received (${pays.length})` : 'Payment Made', `(-) ${money(paidNow)}`, 'normal', 7.5, RED);
   ty += 1;
   row(pro ? 'Amount Payable' : 'Balance Due', '₹' + money(Math.max(0, sums.total - paidNow)), 'bold', 9.5);
   const sumBottom = ty - 5;

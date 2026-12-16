@@ -11,7 +11,8 @@ const sellerState = st => ((st && st.seller && st.seller.gstin) || '').slice(0, 
 // ---------- the PDF: download or share ----------
 async function makePdf(inv, order) {
   const m = await import('../data/invoicePdf.js');
-  const blob = m.invoiceBlob(inv.data, { paid: order ? S.paid(order) : 0, cancelled: inv.status === 'cancelled', reason: inv.cancelReason });
+  // The advance and any other payments so far print on the invoice, with the balance left.
+  const blob = m.invoiceBlob(inv.data, { payments: order ? order.payments || [] : [], cancelled: inv.status === 'cancelled', reason: inv.cancelReason });
   return { blob, name: m.invoiceFileName(inv.data) };
 }
 function download(blob, name) {
@@ -65,6 +66,7 @@ export function InvoiceSection({ o }) {
       {liveOne ? (
         <div className="stack-s">
           <div className="small">{liveOne.number} · {fmtDate(liveOne.date)} · {inr(liveOne.total)} · {placeLabel(liveOne.data.placeOfSupply)}</div>
+          {S.paid(o) > 0 && <div className="tiny muted" id="inv-sec-paid">The PDF shows {inr(S.paid(o))} paid and {inr(Math.max(0, liveOne.total - S.paid(o)))} due, as of today.</div>}
           {Math.abs((+o.total || 0) - liveOne.total) > 1 && <p className="small" style={{ color: 'var(--late)', margin: 0 }}>The order value is now {inr(o.total)}, but the invoice is for {inr(liveOne.total)}. {me.role === 'owner' ? 'Cancel the invoice and issue a new one.' : 'Ask Saptadeep to cancel it so a new one can be issued.'}</p>}
           <InvoiceButtons inv={liveOne} order={o} />
           {me.role === 'owner' && <button className="link" style={{ alignSelf: 'flex-start' }} onClick={() => app.open(<CancelInvoiceSheet inv={liveOne} />)}>Cancel this invoice</button>}
@@ -177,6 +179,7 @@ export function IssueInvoiceSheet({ orderId }) {
           {sums.roundOff ? <><dt>Rounding</dt><dd>₹{money(sums.roundOff)}</dd></> : null}
           <dt><b>Total</b></dt><dd><b>₹{money(sums.total)}</b></dd>
         </dl>
+        {S.paid(o) > 0 && <p className="small" id="inv-paid" style={{ margin: 0 }}>Paid so far {inr(S.paid(o))} · balance due {inr(Math.max(0, sums.total - S.paid(o)))}. Both print on the invoice, each payment with its date.</p>}
         {Math.abs(off) >= 1
           ? <p className="small" id="inv-mismatch" style={{ color: 'var(--late)', margin: 0 }}>The order value is {inr(o.total)} — this invoice is {inr(Math.abs(off))} {off > 0 ? 'more' : 'less'}. Check the rates.</p>
           : <p className="tiny muted" style={{ margin: 0 }}>Matches the order value of {inr(o.total)}.</p>}
