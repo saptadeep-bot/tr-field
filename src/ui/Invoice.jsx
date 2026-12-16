@@ -242,7 +242,14 @@ export function InvoicesPage() {
   const s = useStore();
   const me = S.me(s);
   const st = s.invoiceSettings;
-  const months = [...new Set((s.invoices || []).map(i => (i.date || '').slice(0, 7)))].sort().reverse();
+  // Every month from the one before invoicing started in the app up to now,
+  // plus any month with an invoice, newest first.
+  const ymAdd = (ym, n) => { const [y, mo] = ym.split('-').map(Number); const d = new Date(y, mo - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+  const nowYm = today().slice(0, 7);
+  const sinceYm = st && st.since ? String(st.since).slice(0, 7) : nowYm;
+  const span = [];
+  for (let x = ymAdd(sinceYm, -1); x <= nowYm && span.length < 60; x = ymAdd(x, 1)) span.push(x);
+  const months = [...new Set([...span, ...(s.invoices || []).map(i => (i.date || '').slice(0, 7))])].filter(Boolean).sort().reverse();
   const [m, setM] = useState(months[0] || today().slice(0, 7));
   const [busyAll, setBusyAll] = useState('');
   if (!st) {
@@ -275,7 +282,7 @@ export function InvoicesPage() {
       <header className="stack-s">
         <h1 className="h1">GST invoices</h1>
         <p className="lead" style={{ marginTop: 0 }}>Next number {S.nextInvoiceNumber(s)}. {live.length} issued in {monthName(m)} · {inr(total)}.</p>
-        {months.length > 1 && <Chips wrap value={m} onChange={setM} options={months.map(x => ({ key: x, label: monthName(x) }))} />}
+        <Chips wrap value={m} onChange={setM} options={months.map(x => ({ key: x, label: monthName(x) }))} />
         <div className="row wrap">
           <button className="btn ghost" id="inv-xl" disabled={!list.length} onClick={() => exportRegister(list, s, m).then(() => app.toast('Excel saved'), () => app.toast("Couldn't make the Excel"))}>Excel for {monthName(m)}</button>
           <button className="btn ghost" id="inv-allpdf" disabled={!list.length || !!busyAll} onClick={() => allInvoices('pdf')}>{busyAll === 'pdf' ? 'Making…' : 'All invoices in one PDF'}</button>
@@ -297,7 +304,9 @@ export function InvoicesPage() {
               <div className="item-end num">{inr(i.total)}<div><button className="link tiny" onClick={() => downloadInvoice(i, o)}>PDF</button></div></div>
             </div>
           );
-        })}</div> : <Empty title="No invoices this month." />}
+        })}</div> : m <= sinceYm && !list.length
+          ? <Empty title={`No invoices in the app for ${monthName(m)}.`}><p className="small" id="inv-zoho">Invoices up to {(() => { const first = Math.min(...(s.invoices || []).map(i => i.seq), st.nextNumber); return st.prefix + String(first - 1).padStart(st.pad, '0'); })()} were made in Zoho Books before the app started issuing them. Download {monthName(m)} from Zoho Books (Sales → Invoices → filter by date → Export or Print).</p></Empty>
+          : <Empty title="No invoices this month." />}
       </section>
     </div>
   );
