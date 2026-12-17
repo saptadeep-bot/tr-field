@@ -94,7 +94,7 @@ export function IssueInvoiceSheet({ orderId }) {
   const o = s.orders.find(x => x.id === orderId);
   const c = o && S.clientById(o.clientId, s);
   const st = s.invoiceSettings;
-  const [d, setD] = useState(() => ({ ...draftInvoice(o, c, s.fabrics, s.pricing, st), date: today() }));
+  const [d, setD] = useState(() => ({ ...draftInvoice(o, c, s.fabrics, S.pricingForClient(c, o.createdAt, s), st), date: today() }));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [done, setDone] = useState(null);
@@ -406,7 +406,7 @@ export function ProformaSheet({ quote, priced }) {
   const st = s.invoiceSettings || S.PREVIEW_INVOICE_SETTINGS;
   const [d, setD] = useState(() => {
     const date = today();
-    return { ...draftProforma(quote, priced, c, s.fabrics, s.pricing, proformaNumber(quote, date)), date, validUntil: addDays(date, 15) };
+    return { ...draftProforma(quote, priced, c, s.fabrics, S.pricingForClient(c, quote.createdAt, s), proformaNumber(quote, date)), date, validUntil: addDays(date, 15) };
   });
   const [busy, setBusy] = useState('');
   if (!c) return null;

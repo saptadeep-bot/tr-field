@@ -42,10 +42,20 @@ function num(v) { const n = parseFloat(v); return isFinite(n) ? n : null; }
 export function landedPerMetre(fabric, P) {
   const c = fabric.cost || {};
   const rate = num(c.rate);
-  if (rate == null || !P.fx) return num(fabric.pricePerM);
+  const factor = P.clothFactor || 1;
+  if (rate == null || !P.fx) { const v = num(fabric.pricePerM); return v == null ? null : Math.round(v * factor * 100) / 100; }
   const perM = c.unit === 'yd' ? rate / 0.9144 : rate;
   const uplift = num(c.uplift) ?? P.landingUpliftPct;
-  return Math.round(perM * (P.fx[c.currency || 'INR'] || 1) * (1 + uplift / 100) * 100) / 100;
+  return Math.round(perM * (P.fx[c.currency || 'INR'] || 1) * (1 + uplift / 100) * factor * 100) / 100;
+}
+
+// Cloth priced higher in one market, for quotes made from a given day:
+// P.clothExtra = { Delhi: { pct: 25, since: '2026-12-17' } }. Everyone sees
+// only the resulting price; why it is higher is kept in the owner's cost rules.
+export function pricingFor(P, mkt, date) {
+  const x = ((P && P.clothExtra) || {})[mkt];
+  if (!x || !(+x.pct > 0) || (x.since && date && date < x.since)) return P;
+  return { ...P, clothFactor: 1 + +x.pct / 100, clothMarket: mkt };
 }
 
 // Price one garment line. Returns null pieces when a rule is not set yet,

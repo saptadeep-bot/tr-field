@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react';
 import { seed } from './seed.js';
-import { priceQuote, applyAdjust } from './pricing.js';
+import { priceQuote, applyAdjust, pricingFor } from './pricing.js';
 import { diffForms, reasonLabel } from './measureForm.js';
 import { today, nowTime, addDays, diffDays, uid, inr } from './util.js';
-import { can, PAY_STAGES, stageIndex, apptLabel } from './catalog.js';
+import { can, PAY_STAGES, stageIndex, apptLabel, market } from './catalog.js';
 
 // One store for both builds. Every action changes the copy on screen at once.
 // In the preview that copy is all there is (kept in this browser). In the live
@@ -134,7 +134,7 @@ export function clientValue(c, s = state) {
   const o = s.orders.filter(x => x.clientId === c.id).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0];
   if (o && ['confirmed', 'production', 'trial1', 'trial2', 'delivered', 'closed'].includes(c.stage)) return o.total;
   const q = quoteFor(c.id, s);
-  return q ? priceQuote(q.items, s.fabrics, s.pricing).total : null;
+  return q ? applyAdjust(priceQuote(q.items, s.fabrics, pricingForClient(c, q.createdAt, s)), q.adjust).total : null;
 }
 export function nextAppointment(clientId, s = state) {
   return s.appointments.filter(a => a.clientId === clientId && a.status === 'scheduled' && a.date >= today())
@@ -285,10 +285,11 @@ export function saveQuote(q) {
   });
   persist(db => db.upsert('quotes', q));
 }
-export function createOrder({ clientId, items, dates, advance, by, adjust }) {
+export function createOrder({ clientId, items, dates, advance, by, adjust, quotedAt }) {
   const s0 = get();
   const number = s0.live ? 'TR-····' : 'TR-' + String(s0.nextOrder).padStart(4, '0');
-  const pq = applyAdjust(priceQuote(items, s0.fabrics, s0.pricing), adjust);
+  const cl = s0.clients.find(c => c.id === clientId);
+  const pq = applyAdjust(priceQuote(items, s0.fabrics, pricingForClient(cl, quotedAt, s0)), adjust);
   const id = uid('o');
   const discount = pq.adjusted ? { listTotal: pq.listSubtotal + Math.round(pq.listSubtotal * (pq.gstPct || 0) / 100), amount: pq.discount, label: pq.adjustLabel, note: pq.adjustNote, kind: adjust.kind, value: +adjust.value } : null;
   const payments = advance && +advance.amount > 0 ? [{ id: uid('p'), stage: 'advance', amount: +advance.amount, date: today(), method: advance.method }] : [];
@@ -537,4 +538,11 @@ export function deleteClient(id) {
     s.mforms = (s.mforms || []).filter(f => f.clientId !== id);
   });
   persist(db => db.remove('clients', id));
+}
+
+// ---------- prices for a client's market ----------
+// A quote or order is priced with its client's market rules (Delhi cloth, for
+// one), as they stood on the day it was made.
+export function pricingForClient(client, date, s = state) {
+  return pricingFor(s.pricing, market((client || {}).city), date || today());
 }

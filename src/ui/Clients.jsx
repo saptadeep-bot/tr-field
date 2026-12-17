@@ -165,7 +165,7 @@ export function ClientView({ id, startTab }) {
         {!tailor && quotes.length > 0 && <>
           <div className="eyebrow">Quotes</div>
           <div className="list">{quotes.map(q => {
-            const pq = applyAdjust(priceQuote(q.items, s.fabrics, s.pricing), q.adjust);
+            const pq = applyAdjust(priceQuote(q.items, s.fabrics, S.pricingForClient(c, q.createdAt, s)), q.adjust);
             return (
               <div className="item" key={q.id}>
                 <div className="item-main press" role="button" tabIndex={0} onClick={() => app.go('quote', { quoteId: q.id })}>

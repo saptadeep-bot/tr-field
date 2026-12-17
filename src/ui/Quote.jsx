@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp, Icon, Empty, Sheet, Field, Chips, Opt } from './kit.jsx';
 import * as S from '../data/store.js';
+import { orderCost, rulesOf } from '../data/costs.js';
 import { IssueInvoiceSheet, ProformaSheet } from './Invoice.jsx';
 import { useStore } from '../data/store.js';
 import { can, PAY_METHODS, stageLabel, SCHEDULE, scheduleFrom } from '../data/catalog.js';
@@ -23,9 +24,11 @@ export function Quote() {
   }, [app.params.at]);
   useEffect(() => { draft = q; }, [q]);
 
-  const priced = useMemo(() => applyAdjust(priceQuote(q.items, s.fabrics, s.pricing), q.adjust), [q.items, q.adjust, s.fabrics, s.pricing]);
   const clients = S.visibleClients(me, s).filter(c => c.stage !== 'lost');
   const client = q.clientId ? S.clientById(q.clientId, s) : null;
+  // Priced with the client's market rules as they stood when the quote was made.
+  const P = useMemo(() => S.pricingForClient(client, q.createdAt, s), [client && client.city, q.createdAt, s.pricing]);
+  const priced = useMemo(() => applyAdjust(priceQuote(q.items, s.fabrics, P), q.adjust), [q.items, q.adjust, s.fabrics, P]);
   const owner = can(me, 'seeCosts');
   const stored = s.quotes.find(x => x.id === q.id);
   const saved = !!stored;
@@ -79,7 +82,7 @@ export function Quote() {
         <Empty title="Add the first garment.">Pick the garment, the construction and the cloth. Prices come straight from the cloth reckoner's rules.</Empty>
       ) : (
         <div>
-          {priced.lines.map(l => <QuoteLine key={l.item.id} l={l} owner={owner} onQty={n => setItem(l.item.id, { qty: n })} onRemove={() => removeItem(l.item.id)} onEdit={() => app.open(<ClothPicker initial={l.item} onPick={it => setItem(l.item.id, it)} />)} />)}
+          {priced.lines.map(l => <QuoteLine key={l.item.id} l={l} owner={owner} onQty={n => setItem(l.item.id, { qty: n })} onRemove={() => removeItem(l.item.id)} onEdit={() => app.open(<ClothPicker P={P} initial={l.item} onPick={it => setItem(l.item.id, it)} />)} />)}
           <div className="row between small num" style={{ padding: '12px 0 0' }}><span className="muted">Subtotal</span><span>{inr(priced.listSubtotal)}</span></div>
           {priced.adjusted && <div className="row between small num" style={{ padding: '4px 0 0' }}><span>{priced.adjustLabel}{priced.adjustNote ? ` · ${priced.adjustNote}` : ''}</span><span>−{inr(priced.discount)}</span></div>}
           <div className="row between small num" style={{ padding: '4px 0 10px' }}><span className="muted">GST {priced.gstPct}%</span><span>{inr(priced.gst)}</span></div>
@@ -89,11 +92,11 @@ export function Quote() {
           </div>
           {priced.complete && <button className="link" style={{ marginTop: 6 }} onClick={() => app.open(<AdjustSheet adjust={q.adjust} priced={priced} onSave={a => setQ(x => ({ ...x, adjust: a }))} />)}>{priced.adjusted ? 'Change the discount' : 'Discount or special price'}</button>}
           {!priced.complete && <p className="small" style={{ color: 'var(--late)' }}>One garment has no price yet — its stitching charge or cloth consumption isn't set. {owner ? 'Set it under More → Pricing rules.' : 'Ask Saptadeep to set it.'}</p>}
-          {owner && priced.complete && <OwnerSummary priced={priced} />}
+          {owner && priced.complete && <OwnerSummary priced={priced} q={q} client={client} />}
         </div>
       )}
 
-      <button className="btn ghost" onClick={() => app.open(<ClothPicker onPick={addItem} />)}><Icon n="plus" />Add a garment</button>
+      <button className="btn ghost" onClick={() => app.open(<ClothPicker P={P} onPick={addItem} />)}><Icon n="plus" />Add a garment</button>
 
       {q.items.length > 0 && (
         <div className="stack-s">
@@ -107,7 +110,7 @@ export function Quote() {
             if (client) S.advanceStage(client.id, 'quoted');
             app.open(<ProformaSheet quote={q} priced={priced} />);
           }}>Proforma invoice (PDF)</button>
-          <button className="btn primary block" disabled={!client || !priced.complete} onClick={() => { S.saveQuote({ ...q, by: q.by || me.id, status: 'ordered' }); app.open(<OrderSheet clientId={q.clientId} items={q.items} adjust={q.adjust} total={priced.total} onDone={() => { draft = null; setQ(blank()); }} />); }}>Confirm as an order</button>
+          <button className="btn primary block" disabled={!client || !priced.complete} onClick={() => { S.saveQuote({ ...q, by: q.by || me.id, status: 'ordered' }); app.open(<OrderSheet clientId={q.clientId} items={q.items} adjust={q.adjust} total={priced.total} quotedAt={q.createdAt} onDone={() => { draft = null; setQ(blank()); }} />); }}>Confirm as an order</button>
           {!client && <div className="tiny muted" style={{ textAlign: 'center' }}>Choose the client to save the quote or confirm the order.</div>}
         </div>
       )}
@@ -154,14 +157,34 @@ function QuoteLine({ l, owner, onQty, onRemove, onEdit }) {
   );
 }
 
-function OwnerSummary({ priced }) {
+function OwnerSummary({ priced, q, client }) {
+  const s = useStore();
   const exMill = priced.lines.reduce((t, l) => t + (l.ok ? ((((l.fabric || {}).cost || {}).rate || 0) * l.metres * l.qty) : 0), 0);
   const stitch = priced.lines.reduce((t, l) => t + (l.ok ? l.stitching : 0), 0);
+  // Expected profit on this quote, after cloth (library rates), the workroom's
+  // stitching and travel for the client's city, and any vendor commission.
+  const rules = rulesOf(s);
+  const k = client ? orderCost({ items: q.items, total: priced.total, gstPct: priced.gstPct, createdAt: q.createdAt, costs: {} }, s, client) : null;
+  const clothCost = k ? (k.clothEstimate != null ? k.clothEstimate : null) : null;
+  const known = k && clothCost != null && k.stitching != null && k.travel != null;
+  const costs = known ? clothCost + k.stitching + k.travel + (k.commission || 0) : null;
+  const profit = known ? priced.subtotal - costs : null;
+  const margin = known && priced.subtotal ? profit / priced.subtotal : null;
+  const floor = rules.floorPct / 100;
+  const low = margin != null && margin < floor;
+  const minNet = known ? Math.ceil(costs / (1 - floor) / 100) * 100 : null;
   return (
     <div className="card" style={{ marginTop: 12 }}>
       <div className="eyebrow">Only you see this</div>
+      {client && (known
+        ? <div id="qt-margin" style={{ marginTop: 8, padding: '8px 10px', borderRadius: 8, background: low ? 'color-mix(in srgb, var(--late) 12%, transparent)' : 'var(--sunk)' }}>
+            <div className="small"><b>Expected profit {inr(profit)} · {Math.round(margin * 100)}%</b>{low ? <span style={{ color: 'var(--late)' }}> — below your {rules.floorPct}% floor</span> : ''}</div>
+            <div className="tiny muted">After cloth {inr(clothCost)}, stitching {inr(k.stitching)}, travel {inr(k.travel)}{k.commission ? `, vendor commission ${inr(k.commission)}` : ''}, on {inr(priced.subtotal)} before GST.</div>
+            {low && <div className="tiny" style={{ color: 'var(--late)' }}>To reach {rules.floorPct}%, the price should be at least {inr(minNet)} before GST ({inr(Math.round(minNet * (1 + priced.gstPct / 100)))} with GST).</div>}
+          </div>
+        : <div className="tiny muted" style={{ marginTop: 8 }}>Expected profit shows here once {client.city || 'this city'}'s stitching and travel are set under More → Costs & profit.</div>)}
       <dl className="kv num" style={{ marginTop: 8 }}>
-        <dt>Stitching</dt><dd>{inr(stitch)}</dd>
+        <dt>Stitching charge in the price</dt><dd>{inr(stitch)}</dd>
         {priced.lines.some(l => l.custom && l.ok) && <><dt>Custom-priced</dt><dd>{inr(priced.lines.filter(l => l.custom && l.ok).reduce((t, l) => t + l.base * l.qty, 0))}</dd></>}
         <dt>Cloth ex-mill</dt><dd>{inr(exMill)}</dd>
         <dt>Cloth in the price</dt><dd>{inr(priced.clothCost)}</dd>
@@ -175,7 +198,7 @@ const SW = { navy: '#1f2a44', charcoal: '#3a3b3d', 'mid grey': '#7b7d80', brown:
 function swatchColour(c) { return SW[String(c || '').toLowerCase()] || 'var(--sunk)'; }
 
 // ---------- pick garment, construction and cloth ----------
-export function ClothPicker({ onPick, initial }) {
+export function ClothPicker({ onPick, initial, P: P0 }) {
   const app = useApp();
   const s = useStore();
   const me = S.me(s);
@@ -191,12 +214,13 @@ export function ClothPicker({ onPick, initial }) {
   const gd = garment(g);
   const changeG = k => { setG(k); setTier(garment(k).def); if (whose === 'ours') setFid(''); };
   const own = whose === 'own';
-  const ownPrice = priceLine({ garment: g, tier, qty: 1, fabricId: OWN }, null, s.pricing);
+  const P = P0 || s.pricing;
+  const ownPrice = priceLine({ garment: g, tier, qty: 1, fabricId: OWN }, null, P);
   const t = term.trim().toLowerCase();
   const list = s.fabrics.filter(f => gd.uses.includes(f.use)).filter(f => !t || [f.house, f.mill, f.design, f.colour, f.composition, f.weave, f.pattern].join(' ').toLowerCase().includes(t))
-    .map(f => ({ f, p: priceLine({ garment: g, tier, qty: 1 }, f, s.pricing) }))
+    .map(f => ({ f, p: priceLine({ garment: g, tier, qty: 1 }, f, P) }))
     .sort((a, b) => ((a.p.base || 0) - (b.p.base || 0)));
-  const making = (s.pricing.making[tier] || {})[g];
+  const making = (P.making[tier] || {})[g];
   return (
     <Sheet eyebrow="Add to the quote" title="Garment and cloth"
       foot={<><button className="btn ghost" onClick={app.close}>Cancel</button><button className="btn primary" disabled={isCustom ? !customOk : own ? !ownPrice.ok : !fid} onClick={() => {
@@ -325,7 +349,7 @@ function CopySheet({ text }) {
 }
 
 // ---------- confirm as an order ----------
-export function OrderSheet({ clientId, items, total, adjust, onDone }) {
+export function OrderSheet({ clientId, items, total, adjust, onDone, quotedAt }) {
   const app = useApp();
   const s = useStore();
   const me = S.me(s);
@@ -350,7 +374,7 @@ export function OrderSheet({ clientId, items, total, adjust, onDone }) {
   const advance = advTouched ? adv : value ? String(Math.round(value * 0.5)) : '';
   const confirm = () => {
     const agreed = { kind: 'final', value, note: (adjust && adjust.note) || (Math.abs(value - total) > 1 ? 'Agreed with the client' : '') };
-    const id = S.createOrder({ clientId, by: me.id, dates, adjust: Math.abs(value - total) > 1 ? agreed : adjust, items: items.map(i => ({ ...i, specs: specs[i.id] || '' })), advance: paidNow && +advance > 0 ? { amount: +advance, method } : null });
+    const id = S.createOrder({ clientId, quotedAt, by: me.id, dates, adjust: Math.abs(value - total) > 1 ? agreed : adjust, items: items.map(i => ({ ...i, specs: specs[i.id] || '' })), advance: paidNow && +advance > 0 ? { amount: +advance, method } : null });
     app.close(); onDone && onDone();
     app.go('clients'); app.push({ view: 'order', id });
     app.toast('Order confirmed');

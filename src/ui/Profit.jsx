@@ -3,7 +3,8 @@ import { useApp, Sheet, Field, Chips, Icon } from './kit.jsx';
 import * as S from '../data/store.js';
 import { useStore } from '../data/store.js';
 import { GARMENTS, TIERS, garment } from '../data/pricing.js';
-import { orderCost, rulesOf, COST_CITIES, profitRows, exportProfit } from '../data/costs.js';
+import { orderCost, rulesOf, COST_CITIES, profitRows, exportProfit, upliftForCommission } from '../data/costs.js';
+import { market } from '../data/catalog.js';
 import { inr, today } from '../data/util.js';
 
 const digits = v => String(v).replace(/[^\d]/g, '');
@@ -28,6 +29,7 @@ export function CostSection({ o }) {
         <dt>Fabric{tag('cloth')}</dt><dd>{show(k.cloth, 'Not entered yet')}</dd>
         <dt>Stitching{tag('stitching')}</dt><dd>{show(k.stitching, `No ${k.city || 'city'} rate`)}</dd>
         <dt>Travel{tag('travel')}</dt><dd>{show(k.travel, `No ${k.city || 'city'} rate`)}</dd>
+        {k.commission > 0 && <><dt>Vendor commission</dt><dd id="cs-commission">{inr(k.commission)}<div className="tiny muted">{k.com.pct}% of {inr(k.com.base)} cloth</div></dd></>}
         {k.other > 0 && <><dt>Other</dt><dd>{inr(k.other)}</dd></>}
         <dt>GST to pay</dt><dd>{inr(k.gst)}</dd>
         <dt style={{ color: 'var(--fg)' }}>Profit</dt>
@@ -171,7 +173,7 @@ export function ProfitPage() {
             <button className="item" key={city} onClick={() => app.open(<CityRulesSheet city={city} />)}>
               <div className="item-main">
                 <div className="item-title">{city}</div>
-                <div className="item-sub">Travel {rules.travel[city] != null && rules.travel[city] !== '' ? `${inr(+rules.travel[city])} per order` : 'not set'} · {filled ? `${filled} stitching rates` : 'stitching not set'}</div>
+                <div className="item-sub">Travel {rules.travel[city] != null && rules.travel[city] !== '' ? `${inr(+rules.travel[city])} per order` : 'not set'} · {filled ? `${filled} stitching rates` : 'stitching not set'}{+((rules.commission[market(city) || city] || {}).pct) > 0 ? ` · vendor ${rules.commission[market(city) || city].pct}% of cloth` : ''}</div>
               </div>
               <Icon n="right" style={{ width: 18, height: 18, flex: 'none' }} />
             </button>
@@ -214,12 +216,30 @@ function CityRulesSheet({ city }) {
   const s = useStore();
   const rules = rulesOf(s);
   const [travel, setTravel] = useState(rules.travel[city] ?? '');
+  const mkt = market(city) || city;
+  const com0 = rules.commission[mkt] || {};
+  const [com, setCom] = useState(com0.pct != null ? String(com0.pct) : '');
+  const [floor, setFloor] = useState(String(rules.floorPct));
+  const extra = upliftForCommission(+com || 0);
   const [st, setSt] = useState(() => JSON.parse(JSON.stringify(rules.stitching[city] || {})));
   const up = (tier, g, v) => setSt(x => ({ ...x, [tier]: { ...(x[tier] || {}), [g]: v === '' ? '' : +v } }));
   const copyFrom = other => setSt(JSON.parse(JSON.stringify(rules.stitching[other] || {})));
   const others = COST_CITIES.filter(c => c !== city && rules.stitching[c] && Object.keys(rules.stitching[c]).length);
   const save = () => {
-    S.saveCostRules({ ...rules, travel: { ...rules.travel, [city]: travel === '' ? '' : +travel }, stitching: { ...rules.stitching, [city]: st } });
+    // A vendor commission on cloth: kept in your cost rules (only you see it),
+    // and cloth in this city's quotes priced up to cover it, from today.
+    const pctNow = +com > 0 ? Math.min(+com, 60) : 0;
+    const since = pctNow && +com0.pct === pctNow && com0.since ? com0.since : today();
+    const commission = { ...rules.commission };
+    if (pctNow) commission[mkt] = { pct: pctNow, since }; else delete commission[mkt];
+    S.saveCostRules({ ...rules, travel: { ...rules.travel, [city]: travel === '' ? '' : +travel }, stitching: { ...rules.stitching, [city]: st },
+      commission, floorPct: floor === '' ? 40 : Math.min(+floor, 90) });
+    const before = (s.pricing.clothExtra || {})[mkt];
+    if (pctNow ? !before || +before.pct !== upliftForCommission(pctNow) || before.since !== since : before) {
+      const clothExtra = { ...(s.pricing.clothExtra || {}) };
+      if (pctNow) clothExtra[mkt] = { pct: upliftForCommission(pctNow), since }; else delete clothExtra[mkt];
+      S.savePricing({ ...s.pricing, clothExtra });
+    }
     app.close(); app.toast(`${city} rates saved`);
   };
   return (
@@ -227,6 +247,14 @@ function CityRulesSheet({ city }) {
       foot={<><button className="btn ghost" onClick={app.close}>Cancel</button><button className="btn primary" onClick={save}>Save {city}</button></>}>
       <div className="form">
         <Field label="Travel per order (₹)" hint="Flights, cabs and stay for all the visits on one order"><input id="cr-travel" inputMode="numeric" value={travel} onChange={e => setTravel(digits(e.target.value))} /></Field>
+        <Field label="Vendor commission on cloth (%)" hint={+com > 0
+          ? `Paid on the cloth price the client pays. To keep your profit the same, cloth in ${city} quotes is priced ${extra}% higher${com0.since && +com0.pct === +com ? ` (since ${com0.since})` : ', from today'}. Earlier quotes and orders keep their prices. The team sees only the price, never this.`
+          : 'Leave blank if no one is paid a share of the cloth price here.'}>
+          <input id="cr-commission" inputMode="decimal" value={com} onChange={e => setCom(dec(e.target.value))} placeholder="e.g. 20" />
+        </Field>
+        <Field label="Warn me below this profit (%)" hint="All cities. Your quotes show a warning when the profit after cloth, stitching, travel and commission falls below it.">
+          <input id="cr-floor" inputMode="numeric" value={floor} onChange={e => setFloor(digits(e.target.value))} />
+        </Field>
         <div className="row between" style={{ alignItems: 'baseline' }}>
           <div className="eyebrow">Stitching, per garment</div>
           {others.length > 0 && <div className="tiny">Copy from {others.map((o, i) => <React.Fragment key={o}>{i > 0 && ', '}<button type="button" className="link" onClick={() => copyFrom(o)}>{o}</button></React.Fragment>)}</div>}

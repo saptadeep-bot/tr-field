@@ -7,8 +7,8 @@ import * as L from '../data/live.js';
 import { ApptRow } from './Today.jsx';
 import * as S from '../data/store.js';
 import { useStore } from '../data/store.js';
-import { can, ROLES, CITIES } from '../data/catalog.js';
-import { GARMENTS, TIERS, garment, tierLabel, priceLine, character, landedPerMetre } from '../data/pricing.js';
+import { can, ROLES, CITIES, market } from '../data/catalog.js';
+import { GARMENTS, TIERS, garment, tierLabel, priceLine, character, landedPerMetre, pricingFor } from '../data/pricing.js';
 import { today, addDays, parse, inr, fmtLong, fmtDate } from '../data/util.js';
 
 export function More() {
@@ -92,16 +92,22 @@ export function ClothLibrary() {
   const [g, setG] = useState('twoPiece');
   const [tier, setTier] = useState('rtw');
   const [q, setQ] = useState('');
+  // Prices for a market: a city with its own cloth prices gets its own tab,
+  // opening on the viewer's own city.
+  const special = Object.keys(s.pricing.clothExtra || {}).filter(k => +(s.pricing.clothExtra[k] || {}).pct > 0);
+  const [mkt, setMkt] = useState(() => (special.includes(market(me.city)) ? market(me.city) : 'other'));
+  const P = special.includes(mkt) ? pricingFor(s.pricing, mkt, today()) : s.pricing;
   const gd = garment(g);
   const tierOk = gd.tiers.includes(tier) ? tier : gd.def;
   const t = q.trim().toLowerCase();
   const list = s.fabrics.filter(f => gd.uses.includes(f.use)).filter(f => !t || [f.house, f.mill, f.design, f.colour, f.composition, f.weave].join(' ').toLowerCase().includes(t))
-    .map(f => ({ f, p: priceLine({ garment: g, tier: tierOk, qty: 1 }, f, s.pricing) })).sort((a, b) => (a.p.base || 0) - (b.p.base || 0));
+    .map(f => ({ f, p: priceLine({ garment: g, tier: tierOk, qty: 1 }, f, P) })).sort((a, b) => (a.p.base || 0) - (b.p.base || 0));
   return (
     <div className="stack">
       <header className="stack-s">
         <h1 className="h1">Cloth library</h1>
         <p className="lead" style={{ marginTop: 0 }}>{owner ? 'Same cloth and rules as the reckoner. Prices are before 5% GST. Costs show only on your login.' : 'Price for one garment, including home service, before 5% GST.'}</p>
+        {special.length > 0 && <Chips value={mkt} onChange={setMkt} options={[...special.map(k => ({ key: k, label: `${k} prices` })), { key: 'other', label: special.length === 1 ? 'Other cities' : 'Elsewhere' }]} />}
         <Chips value={g} onChange={setG} options={GARMENTS.map(x => ({ key: x.key, label: x.label }))} />
         <Chips value={tierOk} onChange={setTier} options={gd.tiers.map(k => ({ key: k, label: tierLabel(k) }))} />
         {owner && <button className="btn ghost small" style={{ alignSelf: 'flex-start' }} onClick={() => app.open(<ClothSheet />)}><Icon n="plus" />Add a cloth</button>}
@@ -115,7 +121,7 @@ export function ClothLibrary() {
             <div className="code">{f.house}{f.mill !== '—' ? ` · ${f.mill}` : ''}</div>
             <div className="nm">{f.design}</div>
             <div className="item-sub">{[f.colour, character(f)].filter(Boolean).join(" · ")}</div>
-            {owner && <div className="tiny" style={{ color: 'var(--gold)' }}>{(f.cost || {}).vendor} · ex-mill {inr((f.cost || {}).rate)}/{(f.cost || {}).unit} · landed {inr(landedPerMetre(f, s.pricing))}/m</div>}
+            {owner && <div className="tiny" style={{ color: 'var(--gold)' }}>{(f.cost || {}).vendor} · ex-mill {inr((f.cost || {}).rate)}/{(f.cost || {}).unit} · landed {inr(landedPerMetre(f, P))}/m</div>}
           </div>
           <div className="pr">{p.ok ? inr(p.base + p.fee) : '—'}</div>
         </div>
